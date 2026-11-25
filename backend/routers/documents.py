@@ -378,6 +378,7 @@ async def override_document_type(document_id: str, payload: Dict[str, Any] = Bod
                 schema_type=new_type,
                 json_data=ext_res.get("fields", {}),
                 verified_ratio=ext_res.get("verified_ratio", 0.0),
+                user_edits={},
             )
             with database.get_db() as db:
                 KnowledgeGraphBuilder(db).build_for_document(document_id)

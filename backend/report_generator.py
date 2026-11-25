@@ -123,10 +123,17 @@ class DocumentReportService:
             summary_rec = summarizer.generate_and_save(document_id)
         summary_data = summary_rec.summary_json or {}
 
-        # 2. Entities & Structured Extraction
+        # 2. Entities & Structured Extraction (apply human user_edits on top)
         entities = [e.to_dict() for e in self.db.query(Entity).filter(Entity.document_id == document_id).all()]
         ext_rec = self.db.query(Extraction).filter(Extraction.document_id == document_id).first()
-        extraction_fields = (ext_rec.json_data if ext_rec else {}) or {}
+        extraction_fields = dict((ext_rec.json_data if ext_rec else {}) or {})
+        user_edits = (ext_rec.user_edits if ext_rec else {}) or {}
+        for k, v in user_edits.items():
+            existing_val = extraction_fields.get(k)
+            if isinstance(existing_val, dict):
+                extraction_fields[k] = {**existing_val, "value": v, "edited": True}
+            else:
+                extraction_fields[k] = {"value": v, "page": 1, "quote": "", "verified": False, "edited": True}
 
         # 3. Anomaly Flags (run checks if none exist yet)
         flag_service = FlagCheckerService(self.db)

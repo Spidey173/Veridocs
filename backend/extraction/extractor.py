@@ -447,16 +447,31 @@ class SchemaExtractor:
 
         extra_guidance = ""
         if doc_type == "invoice":
-            extra_guidance = "Include customer_name and customer_address alongside vendor, vendor_address, line_items, subtotal, tax, total."
+            extra_guidance = (
+                "Required top-level keys: vendor, vendor_address, customer_name, customer_address, "
+                "invoice_number, invoice_date, due_date, line_items (array), subtotal, tax, total, payment_terms."
+            )
         elif doc_type == "contract":
             extra_guidance = (
-                "Include deadlines as an array of {description, date, quote, page} objects with exact verbatim quotes."
+                "Required top-level keys: parties (array), effective_date, term, renewal, termination_clause, "
+                "governing_law, payment_terms, liability_cap, confidentiality, "
+                "deadlines (array of {description, date, quote, page})."
             )
-
         elif doc_type == "resume":
             extra_guidance = (
-                "Include candidate_name, contact, summary, experience (array of {value, page, quote}), "
-                "education (array of {value, page, quote}), and skills (array of {value, page, quote})."
+                "Required top-level keys: candidate_name, contact, summary, "
+                "experience (array of {value, page, quote}), education (array of {value, page, quote}), "
+                "skills (array of {value, page, quote})."
+            )
+        elif doc_type == "research_paper":
+            extra_guidance = (
+                "Required top-level keys: title, authors (array), venue, year, abstract, "
+                "key_findings (array), datasets (array), limitations (array)."
+            )
+        else:
+            extra_guidance = (
+                "Required top-level keys: title, abstract, key_points (array of {value, page, quote}). "
+                "Do NOT use resume or research-paper keys."
             )
 
         sys_prompt = f"""You are a precise data extraction engine.

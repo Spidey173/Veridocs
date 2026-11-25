@@ -9,7 +9,9 @@ import {
   Edit2,
   Save,
   ShieldAlert,
-  FileSpreadsheet
+  FileSpreadsheet,
+  Download,
+  Loader2,
 } from "lucide-react";
 import { updateDocumentExtraction, overrideDocumentType, type ExtractionResult } from "@/lib/api";
 
@@ -25,10 +27,12 @@ export default function FieldsViewer({ documentId, extraction, currentDocType }:
   const [editValue, setEditValue] = useState<string>("");
   const [isSaving, setIsSaving] = useState(false);
   const [isReextracting, setIsReextracting] = useState(false);
-  const [docTypeSelector, setDocTypeSelector] = useState<string>(currentDocType || extraction?.schema_type || "other");
+  const [statusNote, setStatusNote] = useState<string | null>(null);
+  const [typeError, setTypeError] = useState<string | null>(null);
+  const [docTypeSelector, setDocTypeSelector] = useState<string>(extraction?.schema_type || currentDocType || "other");
 
   useEffect(() => {
-    setDocTypeSelector(currentDocType || extraction?.schema_type || "other");
+    setDocTypeSelector(extraction?.schema_type || currentDocType || "other");
   }, [documentId, currentDocType, extraction?.schema_type]);
 
   const fields = extraction?.fields || {};
@@ -38,6 +42,8 @@ export default function FieldsViewer({ documentId, extraction, currentDocType }:
   const handleDocTypeChange = async (newType: string) => {
     setDocTypeSelector(newType);
     setIsReextracting(true);
+    setTypeError(null);
+    setStatusNote(null);
     try {
       const res = await overrideDocumentType(documentId, newType);
       if (activeDocumentName) {
@@ -46,11 +52,40 @@ export default function FieldsViewer({ documentId, extraction, currentDocType }:
       if (res.extraction) {
         setDocumentExtraction(documentId, res.extraction);
       }
+      setStatusNote(`Re-extracted as ${newType.replace("_", " ")}`);
     } catch (e) {
-      console.error("Failed to override doc type:", e);
+      setTypeError(e instanceof Error ? e.message : "Failed to switch document type");
     } finally {
       setIsReextracting(false);
     }
+  };
+
+  const handleExportJson = () => {
+    const resolvedFields: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(fields)) {
+      if (userEdits[key] !== undefined) {
+        resolvedFields[key] = userEdits[key];
+      } else if (val && typeof val === "object" && "value" in val) {
+        resolvedFields[key] = val.value;
+      } else {
+        resolvedFields[key] = val;
+      }
+    }
+    const payload = {
+      document_id: documentId,
+      filename: extraction?.filename || activeDocumentName || "document",
+      doc_type: docTypeSelector,
+      verified_ratio: verifiedRatio,
+      fields: resolvedFields,
+      user_edits: userEdits,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${(extraction?.filename || activeDocumentName || "fields").replace(/\.[^.]+$/, "")}_fields.json`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const handleStartEdit = (key: string, currentVal: any) => {
@@ -64,6 +99,7 @@ export default function FieldsViewer({ documentId, extraction, currentDocType }:
       updateExtractionUserEdit(documentId, key, editValue);
       await updateDocumentExtraction(documentId, { [key]: editValue });
       setEditingField(null);
+      setStatusNote("Saved — applied to Report & JSON export");
     } catch (e) {
       console.error("Failed to save edit:", e);
     } finally {
@@ -107,12 +143,36 @@ export default function FieldsViewer({ documentId, extraction, currentDocType }:
 
         <div className="flex items-center justify-between pt-1 border-t border-border/40 text-xs">
           <span className="text-muted-foreground">Evidence Grounding Ratio:</span>
-          <span className={`font-semibold flex items-center gap-1 ${
-            verifiedRatio >= 0.7 ? "text-emerald-500" : "text-amber-500"
-          }`}>
-            {Math.round(verifiedRatio * 100)}% Verified
-          </span>
+          <div className="flex items-center gap-2">
+            <span className={`font-semibold flex items-center gap-1 ${
+              verifiedRatio >= 0.7 ? "text-emerald-500" : "text-amber-500"
+            }`}>
+              {Math.round(verifiedRatio * 100)}% Verified
+            </span>
+            <button
+              type="button"
+              onClick={handleExportJson}
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-muted hover:bg-muted/80 border border-border text-[10px] font-medium text-foreground transition-colors"
+              title="Export structured fields (including your edits) as JSON"
+            >
+              <Download className="w-3 h-3" />
+              <span>JSON</span>
+            </button>
+          </div>
         </div>
+
+        {isReextracting && (
+          <div className="flex items-center gap-1.5 text-[11px] text-primary pt-1">
+            <Loader2 className="w-3 h-3 animate-spin" />
+            <span>Re-extracting fields...</span>
+          </div>
+        )}
+        {typeError && (
+          <div className="text-[11px] text-rose-400 pt-1">{typeError}</div>
+        )}
+        {statusNote && !isReextracting && !typeError && (
+          <div className="text-[11px] text-emerald-500 pt-1">{statusNote}</div>
+        )}
       </div>
 
       {/* Field Cards */}
