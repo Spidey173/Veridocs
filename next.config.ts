@@ -31,6 +31,14 @@ const nextConfig: NextConfig = {
         source: "/graph/:path*",
         destination: `${backendUrl.replace(/\/$/, "")}/graph/:path*`,
       },
+      {
+        source: "/analytics",
+        destination: `${backendUrl.replace(/\/$/, "")}/api/analytics`,
+      },
+      {
+        source: "/search",
+        destination: `${backendUrl.replace(/\/$/, "")}/api/search`,
+      },
     ];
   },
 };

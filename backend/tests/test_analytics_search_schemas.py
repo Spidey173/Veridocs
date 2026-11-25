@@ -167,3 +167,21 @@ def test_cross_document_search_and_analytics(test_client: TestClient, monkeypatc
     assert a_data["avg_verification_score"] >= 0.0
     assert len(a_data["by_day"]) >= 1
     assert a_data["by_day"][0]["questions_asked"] == 1
+
+    # 4. GET /api/analytics matches /analytics
+    api_res = test_client.get("/api/analytics")
+    assert api_res.status_code == 200
+    assert api_res.json() == a_data
+
+
+def test_analytics_empty_db_and_api_prefix(test_client: TestClient) -> None:
+    """GET /api/analytics returns 200 with zeroed metrics on an empty database."""
+    res = test_client.get("/api/analytics")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["documents_uploaded"] == 0
+    assert data["documents_analyzed"] == 0
+    assert data["questions_asked"] == 0
+    assert data["flags_found"] == 0
+    assert data["avg_verification_score"] == 0.0
+    assert data["by_day"] == []

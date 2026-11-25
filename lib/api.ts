@@ -902,9 +902,10 @@ export interface AnalyticsResult {
 
 export async function fetchAnalytics(): Promise<AnalyticsResult> {
   const base = getApiBase();
-  const res = await fetch(`${base}/analytics`);
+  const res = await fetch(`${base}/api/analytics`);
   if (!res.ok) {
-    throw new Error("Failed to fetch analytics");
+    const err = await res.json().catch(() => null);
+    throw new Error(err?.detail || `Failed to fetch analytics (HTTP ${res.status})`);
   }
   return res.json();
 }
@@ -938,7 +939,7 @@ export async function searchLibrary(
   options?: { sessionId?: string; scope?: "library" | "session"; topK?: number }
 ): Promise<CrossDocSearchResult> {
   const base = getApiBase();
-  const res = await fetch(`${base}/search`, {
+  const res = await fetch(`${base}/api/search`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({

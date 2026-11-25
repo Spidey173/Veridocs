@@ -9,7 +9,11 @@ describe("API Client", () => {
   });
 
   afterEach(() => {
-    process.env.NEXT_PUBLIC_API_URL = originalEnv;
+    if (originalEnv === undefined) {
+      delete process.env.NEXT_PUBLIC_API_URL;
+    } else {
+      process.env.NEXT_PUBLIC_API_URL = originalEnv;
+    }
   });
 
   it("returns configured API URL without trailing slash", () => {
@@ -87,6 +91,39 @@ describe("API Client", () => {
     await expect(generator.next()).rejects.toThrow(
       "Rate limit reached (20 requests per hour). Resets in 45 minutes."
     );
+  });
+
+  it("fetchAnalytics calls /api/analytics and returns zeroed metrics on empty DB", async () => {
+    const { fetchAnalytics } = await import("../lib/api");
+    const emptyPayload = {
+      documents_uploaded: 0,
+      documents_analyzed: 0,
+      questions_asked: 0,
+      flags_found: 0,
+      avg_verification_score: 0,
+      by_day: [],
+    };
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => emptyPayload,
+    });
+    global.fetch = fetchMock;
+
+    const result = await fetchAnalytics();
+    expect(fetchMock).toHaveBeenCalledWith("/api/analytics");
+    expect(result).toEqual(emptyPayload);
+  });
+
+  it("fetchAnalytics surfaces HTTP status and detail on error", async () => {
+    const { fetchAnalytics } = await import("../lib/api");
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 500,
+      json: async () => ({ detail: "Database unavailable" }),
+    });
+
+    await expect(fetchAnalytics()).rejects.toThrow("Database unavailable");
   });
 });
 

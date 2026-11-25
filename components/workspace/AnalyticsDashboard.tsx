@@ -9,7 +9,6 @@ import {
   ShieldAlert,
   ShieldCheck,
   X,
-  Loader2,
   RefreshCw,
 } from "lucide-react";
 import { fetchAnalytics, type AnalyticsResult } from "@/lib/api";
@@ -19,32 +18,19 @@ interface AnalyticsDashboardProps {
   onClose: () => void;
 }
 
-export default function AnalyticsDashboard({ isOpen, onClose }: AnalyticsDashboardProps) {
-  const [data, setData] = useState<AnalyticsResult | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+export interface AnalyticsDashboardBodyProps {
+  data: AnalyticsResult | null;
+  loading: boolean;
+  error: string | null;
+  onRetry: () => void;
+}
 
-  const load = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetchAnalytics();
-      setData(res);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load analytics");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    if (isOpen) {
-      load();
-    }
-  }, [isOpen]);
-
-  if (!isOpen) return null;
-
+export function AnalyticsDashboardBody({
+  data,
+  loading,
+  error,
+  onRetry,
+}: AnalyticsDashboardBodyProps) {
   const days = data?.by_day || [];
   const maxActivity = Math.max(
     1,
@@ -52,51 +38,43 @@ export default function AnalyticsDashboard({ isOpen, onClose }: AnalyticsDashboa
   );
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="w-full max-w-3xl bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
-        {/* Header */}
-        <div className="px-4 py-3 border-b border-[var(--border-subtle)] flex items-center justify-between bg-[var(--bg-canvas)]">
-          <div className="flex items-center gap-2">
-            <BarChart3 className="w-4 h-4 text-[var(--color-accent)]" />
-            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-              Workspace Analytics Dashboard
-            </h2>
+    <div className="p-4 overflow-y-auto space-y-5 text-xs">
+      {error && (
+        <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-400 flex items-center justify-between gap-3">
+          <span className="font-mono-data break-words">{error}</span>
+          <button
+            type="button"
+            onClick={onRetry}
+            disabled={loading}
+            className="shrink-0 px-2.5 py-1 rounded bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 font-medium transition-colors"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {loading && !data ? (
+        <div className="space-y-5 animate-pulse" aria-label="Loading analytics skeleton">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+            {[0, 1, 2, 3, 4].map((idx) => (
+              <div
+                key={idx}
+                className="p-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] space-y-2"
+              >
+                <div className="h-3 w-16 rounded bg-[var(--bg-subtle)]" />
+                <div className="h-6 w-10 rounded bg-[var(--bg-subtle)]" />
+              </div>
+            ))}
           </div>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={load}
-              disabled={loading}
-              className="p-1.5 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors"
-              title="Refresh analytics"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-1.5 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors"
-              title="Close dashboard"
-            >
-              <X className="w-4 h-4" />
-            </button>
+          <div className="p-3.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] space-y-3">
+            <div className="h-3.5 w-36 rounded bg-[var(--bg-subtle)]" />
+            <div className="h-2.5 w-full rounded bg-[var(--bg-subtle)]" />
+            <div className="h-2.5 w-5/6 rounded bg-[var(--bg-subtle)]" />
+            <div className="h-2.5 w-2/3 rounded bg-[var(--bg-subtle)]" />
           </div>
         </div>
-
-        <div className="p-4 overflow-y-auto space-y-5 text-xs">
-          {error && (
-            <div className="p-2.5 rounded bg-rose-500/10 border border-rose-500/20 text-rose-500">
-              {error}
-            </div>
-          )}
-
-          {loading && !data ? (
-            <div className="py-12 flex items-center justify-center gap-2 text-[var(--text-muted)]">
-              <Loader2 className="w-5 h-5 animate-spin text-[var(--color-accent)]" />
-              <span>Loading workspace metrics...</span>
-            </div>
-          ) : data ? (
-            <>
+      ) : data ? (
+        <>
               {/* Metric Cards */}
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
                 <div className="p-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] space-y-1">
@@ -171,7 +149,7 @@ export default function AnalyticsDashboard({ isOpen, onClose }: AnalyticsDashboa
 
                 {days.length === 0 ? (
                   <p className="text-center py-6 text-[var(--text-muted)]">
-                    No activity recorded yet. Upload documents or ask questions to populate metrics.
+                    No activity yet. Upload documents or ask questions to populate metrics.
                   </p>
                 ) : (
                   <div className="space-y-2.5">
@@ -213,7 +191,69 @@ export default function AnalyticsDashboard({ isOpen, onClose }: AnalyticsDashboa
               </div>
             </>
           ) : null}
+    </div>
+  );
+}
+
+export default function AnalyticsDashboard({ isOpen, onClose }: AnalyticsDashboardProps) {
+  const [data, setData] = useState<AnalyticsResult | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetchAnalytics();
+      setData(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load analytics");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isOpen) {
+      load();
+    }
+  }, [isOpen]);
+
+  if (!isOpen) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="w-full max-w-3xl bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
+        {/* Header */}
+        <div className="px-4 py-3 border-b border-[var(--border-subtle)] flex items-center justify-between bg-[var(--bg-canvas)]">
+          <div className="flex items-center gap-2">
+            <BarChart3 className="w-4 h-4 text-[var(--color-accent)]" />
+            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+              Workspace Analytics Dashboard
+            </h2>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={load}
+              disabled={loading}
+              className="p-1.5 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors"
+              title="Refresh analytics"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors"
+              title="Close dashboard"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
+
+        <AnalyticsDashboardBody data={data} loading={loading} error={error} onRetry={load} />
       </div>
     </div>
   );
