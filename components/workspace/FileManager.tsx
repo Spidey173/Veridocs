@@ -17,6 +17,7 @@ import {
   Network,
   Sparkles,
   FileBarChart,
+  ChevronDown,
 } from "lucide-react";
 import {
   uploadDocumentAsync,
@@ -63,6 +64,23 @@ export default function FileManager() {
   } = useAppStore();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [toolsOpen, setToolsOpen] = useState(false);
+
+  const secondaryTools: Array<{
+    id: "tables" | "entities" | "fields" | "flags" | "compare" | "graph";
+    label: string;
+    desc: string;
+    icon: typeof TableIcon;
+  }> = [
+    { id: "tables", label: "Tables", desc: "Extracted tables & CSV data", icon: TableIcon },
+    { id: "entities", label: "Entities", desc: "People, orgs, dates & amounts", icon: Tag },
+    { id: "fields", label: "Fields", desc: "Structured contract/resume fields", icon: FileSpreadsheet },
+    { id: "flags", label: "Flags", desc: "Risks & anomalies detected", icon: ShieldAlert },
+    { id: "compare", label: "Compare", desc: "Diff clauses across 2 documents", icon: GitCompare },
+    { id: "graph", label: "Graph", desc: "Entity & clause relationship map", icon: Network },
+  ];
+
+  const activeSecondaryTool = secondaryTools.find((t) => t.id === activeSidebarTab);
   const [loadingTables, setLoadingTables] = useState(false);
 
   // Active document object
@@ -256,126 +274,106 @@ export default function FileManager() {
 
   return (
     <div className="w-full h-full flex flex-col bg-[var(--bg-surface)] text-[var(--text-primary)] select-none">
-      {/* Top Tab Switcher: Documents vs Tables vs Entities vs Fields */}
-      <div className="h-10 px-2 border-b border-[var(--border-subtle)] flex items-center justify-between shrink-0 bg-[var(--bg-canvas)] overflow-x-auto">
-        <div className="flex items-center gap-1">
+      {/* Clean Top Bar: Primary Tabs + Tools Dropdown + Pinned Add */}
+      <div className="h-10 px-2 border-b border-[var(--border-subtle)] flex items-center justify-between shrink-0 bg-[var(--bg-canvas)] relative">
+        <div className="flex items-center gap-0.5 min-w-0">
           <button
             type="button"
-            onClick={() => setActiveSidebarTab("documents")}
-            className={`flex items-center gap-1 px-2 py-1 rounded text-xs font-medium transition-colors ${
+            onClick={() => {
+              setActiveSidebarTab("documents");
+              setToolsOpen(false);
+            }}
+            className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition-colors whitespace-nowrap ${
               activeSidebarTab === "documents"
                 ? "bg-[var(--bg-surface)] text-[var(--color-accent)] font-semibold shadow-sm"
                 : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
-            <FileText className="w-3.5 h-3.5" />
+            <FileText className="w-3.5 h-3.5 shrink-0" />
             <span>Files ({files.length})</span>
           </button>
 
           <button
             type="button"
-            onClick={() => setActiveSidebarTab("tables")}
-            className={`flex items-center gap-1 px-2 py-1 rounded text-xs font-medium transition-colors ${
-              activeSidebarTab === "tables"
-                ? "bg-[var(--bg-surface)] text-[var(--color-accent)] font-semibold shadow-sm"
-                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-            }`}
-          >
-            <TableIcon className="w-3.5 h-3.5" />
-            <span>Tables {currentTables.length > 0 && `(${currentTables.length})`}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveSidebarTab("entities")}
-            className={`flex items-center gap-1 px-2 py-1 rounded text-xs font-medium transition-colors ${
-              activeSidebarTab === "entities"
-                ? "bg-[var(--bg-surface)] text-[var(--color-accent)] font-semibold shadow-sm"
-                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-            }`}
-          >
-            <Tag className="w-3.5 h-3.5" />
-            <span>Entities</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveSidebarTab("fields")}
-            className={`flex items-center gap-1 px-2 py-1 rounded text-xs font-medium transition-colors ${
-              activeSidebarTab === "fields"
-                ? "bg-[var(--bg-surface)] text-[var(--color-accent)] font-semibold shadow-sm"
-                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-            }`}
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5" />
-            <span>Fields</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveSidebarTab("summary")}
-            className={`flex items-center gap-1 px-2 py-1 rounded text-xs font-medium transition-colors ${
+            onClick={() => {
+              setActiveSidebarTab("summary");
+              setToolsOpen(false);
+            }}
+            className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition-colors whitespace-nowrap ${
               activeSidebarTab === "summary"
                 ? "bg-[var(--bg-surface)] text-[var(--color-accent)] font-semibold shadow-sm"
                 : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
-            <Sparkles className="w-3.5 h-3.5" />
+            <Sparkles className="w-3.5 h-3.5 shrink-0" />
             <span>Summary</span>
           </button>
 
           <button
             type="button"
-            onClick={() => setActiveSidebarTab("report")}
-            className={`flex items-center gap-1 px-2 py-1 rounded text-xs font-medium transition-colors ${
+            onClick={() => {
+              setActiveSidebarTab("report");
+              setToolsOpen(false);
+            }}
+            className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition-colors whitespace-nowrap ${
               activeSidebarTab === "report"
                 ? "bg-[var(--bg-surface)] text-[var(--color-accent)] font-semibold shadow-sm"
                 : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
-            <FileBarChart className="w-3.5 h-3.5" />
+            <FileBarChart className="w-3.5 h-3.5 shrink-0" />
             <span>Report</span>
           </button>
 
           <button
             type="button"
-            onClick={() => setActiveSidebarTab("compare")}
-            className={`flex items-center gap-1 px-2 py-1 rounded text-xs font-medium transition-colors ${
-              activeSidebarTab === "compare"
+            onClick={() => setToolsOpen((o) => !o)}
+            className={`flex items-center gap-0.5 px-2 py-1 rounded text-[11px] font-medium transition-colors whitespace-nowrap ${
+              activeSecondaryTool
                 ? "bg-[var(--bg-surface)] text-[var(--color-accent)] font-semibold shadow-sm"
                 : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
+            title="More document analysis tools"
           >
-            <GitCompare className="w-3.5 h-3.5" />
-            <span>Compare</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveSidebarTab("flags")}
-            className={`flex items-center gap-1 px-2 py-1 rounded text-xs font-medium transition-colors ${
-              activeSidebarTab === "flags"
-                ? "bg-[var(--bg-surface)] text-[var(--color-accent)] font-semibold shadow-sm"
-                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-            }`}
-          >
-            <ShieldAlert className="w-3.5 h-3.5" />
-            <span>Flags</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveSidebarTab("graph")}
-            className={`flex items-center gap-1 px-2 py-1 rounded text-xs font-medium transition-colors ${
-              activeSidebarTab === "graph"
-                ? "bg-[var(--bg-surface)] text-[var(--color-accent)] font-semibold shadow-sm"
-                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-            }`}
-          >
-            <Network className="w-3.5 h-3.5" />
-            <span>Graph</span>
+            <span>{activeSecondaryTool ? activeSecondaryTool.label : "Tools"}</span>
+            <ChevronDown className="w-3 h-3 shrink-0" />
           </button>
         </div>
+
+        {toolsOpen && (
+          <div className="absolute left-2 top-11 z-40 w-60 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] shadow-xl p-1.5 space-y-0.5">
+            {secondaryTools.map((tool) => {
+              const Icon = tool.icon;
+              const isActive = activeSidebarTab === tool.id;
+              return (
+                <button
+                  key={tool.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveSidebarTab(tool.id);
+                    setToolsOpen(false);
+                  }}
+                  className={`w-full flex items-start gap-2 px-2.5 py-1.5 rounded-md text-left transition-colors ${
+                    isActive
+                      ? "bg-[var(--color-accent-subtle)] text-[var(--color-accent)]"
+                      : "hover:bg-[var(--bg-subtle)] text-[var(--text-primary)]"
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-medium leading-tight">
+                      {tool.label}
+                      {tool.id === "tables" && currentTables.length > 0 ? ` (${currentTables.length})` : ""}
+                    </div>
+                    <div className="text-[10px] text-[var(--text-muted)] leading-tight truncate">
+                      {tool.desc}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         <button
           type="button"

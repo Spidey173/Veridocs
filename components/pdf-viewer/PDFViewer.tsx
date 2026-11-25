@@ -20,6 +20,7 @@ export default function PDFViewer() {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const renderTaskRef = useRef<any>(null);
+  const renderSeqRef = useRef(0);
 
   const {
     sessionId,
@@ -28,7 +29,6 @@ export default function PDFViewer() {
     totalPages,
     pdfScale,
     highlightedCitation,
-    localFileUrls,
     setCurrentPage,
     setTotalPages,
     setPdfScale,
@@ -73,6 +73,7 @@ export default function PDFViewer() {
 
     let isMounted = true;
     let blobUrlToRevoke: string | null = null;
+    let loadedDoc: PDFDocumentProxy | null = null;
     setIsLoadingDoc(true);
     setErrorMsg(null);
     setTextPages(null);
@@ -90,31 +91,48 @@ export default function PDFViewer() {
           return;
         }
 
-        let url = isNativePdf ? localFileUrls[activeDocumentName!] : null;
-        if (!url) {
-          url = await fetchPdfBlobUrl(sessionId!, activeDocumentName!);
-          blobUrlToRevoke = url;
+        const currentLocalUrls = useAppStore.getState().localFileUrls;
+        const localUrl = isNativePdf ? currentLocalUrls[activeDocumentName!] : null;
+        let doc: PDFDocumentProxy | null = null;
+
+        if (localUrl) {
+          try {
+            doc = await pdfLib.getDocument({ url: localUrl }).promise;
+          } catch {
+            // Blob URL may have expired or been revoked; fall back to backend endpoint
+            doc = null;
+          }
         }
 
-        const doc = await pdfLib.getDocument({ url }).promise;
-        if (!isMounted) return;
+        if (!doc) {
+          const fetchedUrl = await fetchPdfBlobUrl(sessionId!, activeDocumentName!);
+          blobUrlToRevoke = fetchedUrl;
+          doc = await pdfLib.getDocument({ url: fetchedUrl }).promise;
+        }
 
-        setPdfDoc(doc);
-        setTextPages(null);
-        setTotalPages(doc.numPages);
+        if (!isMounted) {
+          if (doc?.destroy) doc.destroy().catch(() => {});
+          return;
+        }
+        loadedDoc = doc;
 
-        // Default to fit-to-width on initial load
+        // Compute fit-to-width BEFORE setting pdfDoc so we don't trigger a double-render race
         try {
           const page = await doc.getPage(1);
           const defaultViewport = page.getViewport({ scale: 1.0 });
           if (containerRef.current && defaultViewport.width > 0) {
             const containerWidth = containerRef.current.clientWidth - 48;
             if (containerWidth > 0) {
-              const targetScale = Math.min(Math.max(containerWidth / (defaultViewport.width * 1.5), 0.5), 2.5);
-              setPdfScale(targetScale);
+              const targetScale = Math.min(Math.max(containerWidth / (defaultViewport.width * 1.35), 0.5), 2.5);
+              setPdfScale(Number(targetScale.toFixed(2)));
             }
           }
         } catch { }
+
+        if (!isMounted) return;
+        setPdfDoc(doc);
+        setTextPages(null);
+        setTotalPages(doc.numPages);
       } catch (err: unknown) {
         if (!isMounted) return;
         // Fallback to text viewer for Word docs / non-PDFs when LibreOffice PDF conversion is unavailable
@@ -139,39 +157,50 @@ export default function PDFViewer() {
 
     return () => {
       isMounted = false;
+      if (loadedDoc?.destroy) {
+        loadedDoc.destroy().catch(() => {});
+      }
       if (blobUrlToRevoke) {
         URL.revokeObjectURL(blobUrlToRevoke);
       }
     };
-  }, [pdfLib, sessionId, activeDocumentName, localFileUrls, setTotalPages]);
+  }, [pdfLib, sessionId, activeDocumentName, setTotalPages, setPdfScale]);
 
-  // Render active page on canvas
+  // Render active page on canvas without collapsing or racing on rapid zoom
   const renderPage = useCallback(
     async (pageNumber: number) => {
       if (!pdfDoc || !canvasRef.current) return;
+      const seq = ++renderSeqRef.current;
 
       if (renderTaskRef.current) {
         try {
           renderTaskRef.current.cancel();
+          await renderTaskRef.current.promise.catch(() => {});
         } catch { }
+        renderTaskRef.current = null;
       }
 
+      if (seq !== renderSeqRef.current || !canvasRef.current) return;
       setRendering(true);
       try {
         const page: PDFPageProxy = await pdfDoc.getPage(pageNumber);
         const canvas = canvasRef.current;
-        if (!canvas) return;
+        if (!canvas || seq !== renderSeqRef.current) return;
 
-        const viewport = page.getViewport({ scale: pdfScale * 1.5 });
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const cssViewport = page.getViewport({ scale: pdfScale * 1.35 });
+        const pixelViewport = page.getViewport({ scale: pdfScale * 1.35 * dpr });
         const context = canvas.getContext("2d");
         if (!context) return;
 
-        canvas.height = viewport.height;
-        canvas.width = viewport.width;
+        canvas.width = Math.floor(pixelViewport.width);
+        canvas.height = Math.floor(pixelViewport.height);
+        canvas.style.width = `${Math.floor(cssViewport.width)}px`;
+        canvas.style.height = `${Math.floor(cssViewport.height)}px`;
 
         const renderContext = {
           canvasContext: context,
-          viewport: viewport,
+          viewport: pixelViewport,
         };
 
         const renderTask = page.render(renderContext);
@@ -182,7 +211,9 @@ export default function PDFViewer() {
           console.error("Canvas render error:", err);
         }
       } finally {
-        setRendering(false);
+        if (seq === renderSeqRef.current) {
+          setRendering(false);
+        }
       }
     },
     [pdfDoc, pdfScale]
@@ -194,13 +225,30 @@ export default function PDFViewer() {
     }
   }, [pdfDoc, currentPage, pdfScale, renderPage]);
 
+  // Touchpad pinch-to-zoom (Ctrl/Meta + wheel) inside PDF viewer
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        const factor = Math.exp(-e.deltaY * 0.006);
+        const current = useAppStore.getState().pdfScale;
+        const next = Math.min(Math.max(current * factor, 0.4), 3.0);
+        setPdfScale(Number(next.toFixed(2)));
+      }
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [setPdfScale]);
+
   const goToPage = (p: number) => {
     const target = Math.max(1, Math.min(p, totalPages));
     setCurrentPage(target);
   };
 
-  const zoomIn = () => setPdfScale(Math.min(pdfScale + 0.15, 2.5));
-  const zoomOut = () => setPdfScale(Math.max(pdfScale - 0.15, 0.5));
+  const zoomIn = () => setPdfScale(Number(Math.min(pdfScale + 0.15, 3.0).toFixed(2)));
+  const zoomOut = () => setPdfScale(Number(Math.max(pdfScale - 0.15, 0.4).toFixed(2)));
   const fitWidth = useCallback(async () => {
     if (!pdfDoc || !containerRef.current) return;
     try {
@@ -208,8 +256,8 @@ export default function PDFViewer() {
       const defaultViewport = page.getViewport({ scale: 1.0 });
       const containerWidth = containerRef.current.clientWidth - 48;
       if (containerWidth > 0 && defaultViewport.width > 0) {
-        const targetScale = Math.min(Math.max(containerWidth / (defaultViewport.width * 1.5), 0.5), 2.5);
-        setPdfScale(targetScale);
+        const targetScale = Math.min(Math.max(containerWidth / (defaultViewport.width * 1.35), 0.4), 3.0);
+        setPdfScale(Number(targetScale.toFixed(2)));
       }
     } catch { }
   }, [pdfDoc, currentPage, setPdfScale]);
@@ -291,7 +339,7 @@ export default function PDFViewer() {
       {/* PDF Stage: w-fit min-w-full prevents flex negative coordinate clipping */}
       <div
         ref={containerRef}
-        className="flex-1 overflow-auto bg-[var(--bg-canvas)] p-6 relative"
+        className="flex-1 overflow-auto bg-[var(--bg-canvas)] p-6 relative touch-pan-x touch-pan-y"
       >
         <div className="w-fit min-w-full min-h-full flex flex-col items-center my-auto">
           {isLoadingDoc ? (
