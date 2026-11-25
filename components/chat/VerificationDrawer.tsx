@@ -37,9 +37,11 @@ export default function VerificationDrawer({
 
   const score = citationCheck ? Math.round(citationCheck.citation_score * 100) : null;
   const isHighMatch = score !== null ? score >= 70 : citations.length > 0;
+  const isLowConfidence = score !== null && score < 50;
   const hasLowOcrWarning = citationCheck?.has_low_confidence_ocr_warning;
   const hasContradictionWarning = citationCheck?.has_contradiction_warning;
   const hasVisionWarning = citationCheck?.has_vision_only_warning;
+  const hasAnyWarning = Boolean(hasContradictionWarning || hasLowOcrWarning || isLowConfidence);
 
   return (
     <div className="mt-2 border border-[var(--border-subtle)] rounded bg-[var(--bg-surface)] overflow-hidden text-xs select-none">
@@ -53,19 +55,25 @@ export default function VerificationDrawer({
             className={`w-3.5 h-3.5 ${
               hasContradictionWarning
                 ? "text-red-500"
-                : hasLowOcrWarning
+                : hasAnyWarning
                 ? "text-amber-500"
-                : isHighMatch
-                ? "text-emerald-500"
-                : "text-amber-500"
+                : "text-emerald-500"
             }`}
           />
           <span className="font-semibold text-[var(--text-primary)]">
-            Citation Check
+            {hasAnyWarning ? "Citation Check" : isHighMatch ? "Verified" : "Citation Check"}
           </span>
 
-          {score !== null && (
-            <span className="px-1.5 py-0.2 rounded text-[10px] font-mono-data bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">
+          {score !== null && (hasAnyWarning || isHighMatch) && (
+            <span
+              className={`px-1.5 py-0.2 rounded text-[10px] font-mono-data border ${
+                hasContradictionWarning
+                  ? "bg-red-500/10 text-red-400 border-red-500/20"
+                  : isLowConfidence
+                  ? "bg-amber-500/10 text-amber-400 border-amber-500/20"
+                  : "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
+              }`}
+            >
               {score}% grounded
             </span>
           )}

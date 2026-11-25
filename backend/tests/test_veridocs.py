@@ -352,3 +352,86 @@ def test_small_talk_detection(test_client: TestClient, sample_txt_bytes: bytes):
     assert "welcome" in data["answer"].lower()
     assert data["citations"] == []
     assert data["citation_check"] is None
+
+
+def test_query_rewrite_and_broad_routing():
+    """Follow-up queries with history rewrite via LLM, and broad queries are detected."""
+    from types import SimpleNamespace
+    from routers.query import rewrite_query_for_retrieval, is_broad_question
+    from llm_service import LLMService
+
+    class FakeCompletions:
+        def create(self, **kwargs):
+            return SimpleNamespace(
+                choices=[
+                    SimpleNamespace(
+                        message=SimpleNamespace(content="Alex Vance second role DataPipe Labs achievements")
+                    )
+                ]
+            )
+
+    fake_llm = LLMService()
+    fake_llm.base_url = "https://api.groq.com/openai/v1"
+    fake_llm.api_key = "gsk_fake"
+    fake_llm.model = "openai/gpt-oss-120b"
+    fake_llm.client = SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions()))
+
+    history = [
+        {"role": "user", "content": "Give an overview of Alex Vance's background."},
+        {"role": "assistant", "content": "He worked at CloudScale Systems and DataPipe Labs."},
+    ]
+    rewritten = rewrite_query_for_retrieval("What about the second role he held?", history, fake_llm)
+    assert "DataPipe" in rewritten
+
+    assert is_broad_question("Summarize the Master Cloud Services Agreement.")
+    assert is_broad_question("What are the main risks or liabilities?")
+    assert not is_broad_question("What is the overage rate per page?")
+
+
+def test_not_found_in_document_behavior(test_client: TestClient, sample_txt_bytes: bytes, monkeypatch):
+    """Out-of-scope answers returning 'I couldn't find this in the document.' omit citations and verification."""
+    from llm_service import LLMService
+
+    files = [("files", ("contract.txt", sample_txt_bytes, "text/plain"))]
+    sid = test_client.post("/api/upload", files=files).json()["session_id"]
+
+    monkeypatch.setattr(LLMService, "is_configured", lambda self: True)
+    monkeypatch.setattr(
+        LLMService,
+        "generate_answer",
+        lambda self, q, chunks, history=None: "I couldn't find this in the document.",
+    )
+
+    res = test_client.post(
+        "/api/query",
+        json={"session_id": sid, "question": "What is the CEO's personal phone number?"},
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert "couldn't find this in the document" in data["answer"].lower()
+    assert data["citations"] == []
+    assert data["citation_check"] is None
+
+
+def test_nli_range_and_derived_arithmetic_not_contradicted():
+    """Derived differences (145ms - 8ms = 137ms) and range points (97.5% in 95.0-98.99%) do not trigger contradiction."""
+    from verification import check_citations
+
+    chunks = [
+        {
+            "page": 1,
+            "source_file": "resume.pdf",
+            "text": "Reduced API p99 latency from 145ms to 8ms by introducing ONNX runtime model caching.",
+        },
+        {
+            "page": 4,
+            "source_file": "agreement.pdf",
+            "text": "Service Credits: 95.0% to 98.99%: 25% credit of monthly billing equivalent.",
+        },
+    ]
+
+    res1 = check_citations("Reduced API p99 latency by 137 ms (from 145 ms to 8 ms) [1].", chunks)
+    assert not res1["has_contradiction_warning"]
+
+    res2 = check_citations("For 97.5% uptime, the customer receives a 25% credit of monthly billing [2].", chunks)
+    assert not res2["has_contradiction_warning"]

@@ -1,7 +1,21 @@
 "use client";
 
-import { useRef, useEffect, useState, useCallback } from "react";
-import { Loader2, Bot, User, CornerDownLeft, Sparkles, Key, Check, X } from "lucide-react";
+import { useRef, useEffect, useState, useCallback, useMemo } from "react";
+import {
+  Loader2,
+  Bot,
+  User,
+  CornerDownLeft,
+  Sparkles,
+  Key,
+  Check,
+  X,
+  Square,
+  Copy,
+  RotateCcw,
+  Trash2,
+  FileText,
+} from "lucide-react";
 import { useAppStore } from "@/lib/store";
 import { streamQuery, getUserApiKey, setUserApiKey, type CitationInfo, type CitationCheckResult } from "@/lib/api";
 import ReactMarkdown from "react-markdown";
@@ -22,8 +36,10 @@ export default function ChatPanel() {
   const [showKeyModal, setShowKeyModal] = useState(false);
   const [customKeyInput, setCustomKeyInput] = useState("");
   const [hasCustomKey, setHasCustomKey] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     const k = getUserApiKey();
@@ -46,19 +62,56 @@ export default function ChatPanel() {
 
   const {
     sessionId,
+    files,
     messages,
     suggestedQuestions,
+    documentSummaries,
     activeDocumentName,
     isQuerying,
     pendingQuestion,
     addMessage,
     appendToMessage,
     updateMessage,
+    clearMessages,
     setQuerying,
     setCurrentStreamingId,
     setPendingQuestion,
     highlightCitation,
   } = useAppStore();
+
+  const starterQuestions = useMemo(() => {
+    const activeDoc = files.find((f) => f.name === activeDocumentName) || files[0];
+    const summaryDoc = activeDoc?.documentId ? documentSummaries[activeDoc.documentId] : undefined;
+    const summaryData = summaryDoc?.status === "ready" ? summaryDoc.summary : null;
+    if (summaryData) {
+      const derived: string[] = [];
+      if (summaryData.main_purpose) {
+        derived.push(`Summarize ${activeDoc?.name || "this document"}`);
+      }
+      if (summaryData.important_points && summaryData.important_points.length > 0) {
+        derived.push("What are the most important findings and obligations?");
+      }
+      if (summaryData.key_information && summaryData.key_information.length > 0) {
+        derived.push("What are the key numbers, dates, and terms?");
+      }
+      if (derived.length > 0) return derived.slice(0, 3);
+    }
+    if (suggestedQuestions && suggestedQuestions.length > 0) {
+      return suggestedQuestions.slice(0, 3);
+    }
+    if (activeDocumentName?.includes("sample_agreement")) {
+      return [
+        "What are the payment terms in this agreement?",
+        "What is the limitation of liability and uptime SLA?",
+        "What data protection and encryption standards are required?",
+      ];
+    }
+    return [
+      "Summarize this document",
+      "What are the key points?",
+      "What are the main requirements and dates?",
+    ];
+  }, [files, activeDocumentName, documentSummaries, suggestedQuestions]);
 
   useEffect(() => {
     if (pendingQuestion) {
@@ -85,87 +138,141 @@ export default function ChatPanel() {
     }
   };
 
+  const handleStopStreaming = useCallback(() => {
+    abortControllerRef.current?.abort();
+  }, []);
+
+  const handleCopy = useCallback((id: string, text: string) => {
+    navigator.clipboard?.writeText(text).catch(() => {});
+    setCopiedId(id);
+    setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1500);
+  }, []);
+
+  const runQuestion = useCallback(
+    async (question: string, priorMessages?: typeof messages) => {
+      if (!question.trim() || !sessionId || isQuerying) return;
+      const cleanQ = question.trim();
+
+      const userMsgId = `user-${Date.now()}`;
+      addMessage({
+        id: userMsgId,
+        role: "user",
+        content: cleanQ,
+        timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      });
+
+      const aiMsgId = `ai-${Date.now() + 1}`;
+      addMessage({
+        id: aiMsgId,
+        role: "assistant",
+        content: "",
+        isStreaming: true,
+        timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      });
+
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+      setQuerying(true);
+      setCurrentStreamingId(aiMsgId);
+
+      try {
+        const historySource = priorMessages || messages;
+        const history = historySource
+          .filter((m) => !m.isStreaming && !m.error)
+          .slice(-6)
+          .map((m) => ({ role: m.role, content: m.content }));
+
+        const citations: CitationInfo[] = [];
+        let citationCheck: CitationCheckResult | undefined = undefined;
+        let followups: string[] = [];
+
+        for await (const event of streamQuery(sessionId, cleanQ, history, undefined, controller.signal)) {
+          switch (event.event) {
+            case "token":
+              appendToMessage(aiMsgId, (event.data?.text as string) || "");
+              break;
+            case "citation":
+              citations.push(event.data as unknown as CitationInfo);
+              break;
+            case "citation_check":
+              citationCheck = event.data as unknown as CitationCheckResult;
+              break;
+            case "followups":
+              if (Array.isArray(event.data?.suggestions)) {
+                followups = event.data.suggestions as string[];
+              }
+              break;
+            case "error":
+              appendToMessage(aiMsgId, `\n\n⚠️ Error: ${(event.data?.message as string) || "Unknown error"}`);
+              updateMessage(aiMsgId, { error: true });
+              break;
+            case "done":
+              updateMessage(aiMsgId, {
+                isStreaming: false,
+                citations,
+                citation_check: citationCheck,
+                followups,
+              });
+              break;
+          }
+        }
+        updateMessage(aiMsgId, { isStreaming: false, citations, citation_check: citationCheck, followups });
+      } catch (err: unknown) {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          updateMessage(aiMsgId, { isStreaming: false });
+        } else {
+          const rawMsg = err instanceof Error ? err.message : "Failed to query document.";
+          let userFriendlyMsg = `Error: ${rawMsg}`;
+          if (rawMsg.toLowerCase().includes("rate limit")) {
+            userFriendlyMsg = `⚠️ **Rate Limit Reached**: ${rawMsg}`;
+          } else if (rawMsg.includes("Failed to fetch") || rawMsg.includes("NetworkError")) {
+            userFriendlyMsg =
+              "⚠️ **Connection failed**: Could not reach the Veridocs backend. Please check that the API server is running.";
+          }
+          updateMessage(aiMsgId, {
+            content: userFriendlyMsg,
+            isStreaming: false,
+            error: true,
+          });
+        }
+      } finally {
+        abortControllerRef.current = null;
+        setQuerying(false);
+        setCurrentStreamingId(null);
+      }
+    },
+    [sessionId, isQuerying, messages, addMessage, appendToMessage, updateMessage, setQuerying, setCurrentStreamingId]
+  );
+
   const handleSubmit = useCallback(async () => {
     if (!input.trim() || !sessionId || isQuerying) return;
-
     const question = input.trim();
     setInput("");
     if (inputRef.current) {
       inputRef.current.style.height = "auto";
     }
-
-    const userMsgId = `user-${Date.now()}`;
-    addMessage({
-      id: userMsgId,
-      role: "user",
-      content: question,
-      timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-    });
-
-    const aiMsgId = `ai-${Date.now()}`;
-    addMessage({
-      id: aiMsgId,
-      role: "assistant",
-      content: "",
-      isStreaming: true,
-      timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-    });
-
-    setQuerying(true);
-    setCurrentStreamingId(aiMsgId);
-
-    try {
-      const history = messages
-        .filter((m) => !m.isStreaming)
-        .slice(-6)
-        .map((m) => ({ role: m.role, content: m.content }));
-
-      const citations: CitationInfo[] = [];
-      let citationCheck: CitationCheckResult | undefined = undefined;
-
-      for await (const event of streamQuery(sessionId, question, history)) {
-        switch (event.event) {
-          case "token":
-            appendToMessage(aiMsgId, (event.data?.text as string) || "");
-            break;
-          case "citation":
-            citations.push(event.data as unknown as CitationInfo);
-            break;
-          case "citation_check":
-            citationCheck = event.data as unknown as CitationCheckResult;
-            break;
-          case "error":
-            appendToMessage(aiMsgId, `\n\n⚠️ Error: ${(event.data?.message as string) || "Unknown error"}`);
-            break;
-          case "done":
-            updateMessage(aiMsgId, {
-              isStreaming: false,
-              citations,
-              citation_check: citationCheck,
-            });
-            break;
-        }
-      }
-    } catch (err: unknown) {
-      const rawMsg = err instanceof Error ? err.message : "Failed to query document.";
-      let userFriendlyMsg = `Error: ${rawMsg}`;
-      if (rawMsg.toLowerCase().includes("rate limit")) {
-        userFriendlyMsg = `⚠️ **Rate Limit Reached**: ${rawMsg}`;
-      } else if (rawMsg.includes("Failed to fetch") || rawMsg.includes("NetworkError")) {
-        userFriendlyMsg = "⚠️ **Connection failed**: Could not reach the local Veridocs backend. Please check that the API server is running on port 8000.";
-      }
-      updateMessage(aiMsgId, {
-        content: userFriendlyMsg,
-        isStreaming: false,
-      });
-    } finally {
-      setQuerying(false);
-      setCurrentStreamingId(null);
-    }
-  }, [input, sessionId, isQuerying, messages, addMessage, appendToMessage, updateMessage, setQuerying, setCurrentStreamingId]);
+    await runQuestion(question);
+  }, [input, sessionId, isQuerying, runQuestion]);
 
   return (
     <div className="h-full flex flex-col bg-[var(--bg-surface)] text-[var(--text-primary)] select-none">
+      {/* Compact Chat Toolbar */}
+      {messages.length > 0 && (
+        <div className="px-4 py-1.5 border-b border-[var(--border-subtle)] flex items-center justify-between text-[11px] text-[var(--text-muted)] bg-[var(--bg-canvas)]">
+          <span>{messages.length} messages</span>
+          <button
+            type="button"
+            onClick={clearMessages}
+            disabled={isQuerying}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] transition-colors disabled:opacity-40"
+            title="Clear conversation"
+          >
+            <Trash2 className="w-3 h-3" />
+            <span>New chat</span>
+          </button>
+        </div>
+      )}
+
       {/* Messages Scroll Area */}
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
         {messages.length === 0 ? (
@@ -184,24 +291,11 @@ export default function ChatPanel() {
 
             {/* Dynamic Contextual Question Prompts */}
             <div className="w-full max-w-sm space-y-1.5 pt-2 text-left">
-              {((suggestedQuestions && suggestedQuestions.length > 0)
-                ? suggestedQuestions
-                : (activeDocumentName?.includes("sample_agreement"))
-                  ? [
-                      "What are the payment terms in this agreement?",
-                      "What is the limitation of liability and uptime SLA?",
-                      "What data protection and encryption standards are required?",
-                    ]
-                  : [
-                      "Summarize this document",
-                      "What are the key points?",
-                      "What are the main requirements and dates?",
-                    ]
-              ).slice(0, 3).map((prompt, idx) => (
+              {starterQuestions.map((prompt, idx) => (
                 <button
                   key={idx}
                   type="button"
-                  onClick={() => setInput(prompt)}
+                  onClick={() => runQuestion(prompt)}
                   className="w-full p-2 rounded bg-[var(--bg-subtle)] border border-[var(--border-subtle)] hover:border-[var(--color-accent)] text-xs text-[var(--text-primary)] transition-colors flex items-center gap-2"
                 >
                   <Sparkles className="w-3.5 h-3.5 text-[var(--color-accent)] shrink-0" />
@@ -211,7 +305,17 @@ export default function ChatPanel() {
             </div>
           </div>
         ) : (
-          messages.map((m) => (
+          messages.map((m, idx) => {
+            const isLastAssistant =
+              m.role === "assistant" && idx === messages.length - 1;
+            const prevUserMsg =
+              idx > 0 && messages[idx - 1]?.role === "user"
+                ? messages[idx - 1].content
+                : null;
+            const isNotFound =
+              m.content.toLowerCase().includes("not found in the document") ||
+              m.content.toLowerCase().includes("couldn't find this in the document");
+            return (
             <div
               key={m.id}
               className={`flex flex-col text-xs leading-relaxed ${
@@ -342,22 +446,104 @@ export default function ChatPanel() {
                   </div>
                 ) : null}
 
+                {/* Clickable source citation chips [filename · Section · p.X] */}
+                {m.role === "assistant" &&
+                  !m.isStreaming &&
+                  !isNotFound &&
+                  m.citations &&
+                  m.citations.length > 0 && (
+                    <div className="mt-2 pt-2 border-t border-[var(--border-subtle)] flex flex-wrap gap-1.5">
+                      {m.citations.map((cit) => (
+                        <button
+                          key={cit.citation_id}
+                          type="button"
+                          onClick={() => highlightCitation(cit)}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--bg-canvas)] border border-[var(--border-subtle)] hover:border-[var(--color-accent)] text-[10.5px] font-mono-data text-[var(--text-secondary)] hover:text-[var(--color-accent)] transition-colors"
+                        >
+                          <FileText className="w-2.5 h-2.5 shrink-0 text-[var(--color-accent)]" />
+                          <span>
+                            [{cit.citation_id}] {cit.source_file}
+                            {cit.section_path ? ` · ${cit.section_path}` : ""} · p.{cit.page}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                {/* Assistant Action Bar: Copy, Regenerate, Retry on error */}
+                {m.role === "assistant" && !m.isStreaming && m.content && (
+                  <div className="mt-2 flex items-center gap-2 text-[10.5px] text-[var(--text-muted)]">
+                    <button
+                      type="button"
+                      onClick={() => handleCopy(m.id, m.content)}
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-[var(--bg-canvas)] hover:text-[var(--text-primary)] transition-colors"
+                      title="Copy response"
+                    >
+                      {copiedId === m.id ? (
+                        <>
+                          <Check className="w-3 h-3 text-emerald-500" />
+                          <span className="text-emerald-500">Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3 h-3" />
+                          <span>Copy</span>
+                        </>
+                      )}
+                    </button>
+                    {isLastAssistant && prevUserMsg && (
+                      <button
+                        type="button"
+                        onClick={() => runQuestion(prevUserMsg, messages.slice(0, idx - 1))}
+                        disabled={isQuerying}
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-[var(--bg-canvas)] hover:text-[var(--text-primary)] transition-colors disabled:opacity-40"
+                        title={m.error ? "Retry failed question" : "Regenerate answer"}
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>{m.error ? "Retry" : "Regenerate"}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
                 {/* Real Citation Check Drawer - only for answers that used retrieval */}
                 {m.role === "assistant" &&
                   !m.isStreaming &&
                   !m.content.startsWith("⚠️") &&
                   !m.content.includes("No LLM is configured") &&
                   !m.content.includes("Rate Limit Reached") &&
-                  !m.content.toLowerCase().includes("not found in the document") &&
+                  !isNotFound &&
                   Boolean((m.citations && m.citations.length > 0) || (m.citation_check && m.citation_check.total_claims > 0)) && (
                     <VerificationDrawer
                       citations={m.citations}
                       citationCheck={m.citation_check}
                     />
                 )}
+
+                {/* Contextual Follow-up Suggestions */}
+                {isLastAssistant &&
+                  !m.isStreaming &&
+                  !m.error &&
+                  m.followups &&
+                  m.followups.length > 0 && (
+                    <div className="mt-2.5 flex flex-wrap gap-1.5">
+                      {m.followups.map((fq, fIdx) => (
+                        <button
+                          key={fIdx}
+                          type="button"
+                          onClick={() => runQuestion(fq)}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[var(--bg-canvas)] border border-[var(--border-subtle)] hover:border-[var(--color-accent)] text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors text-left"
+                        >
+                          <Sparkles className="w-2.5 h-2.5 text-[var(--color-accent)] shrink-0" />
+                          <span>{fq}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
               </div>
             </div>
-          ))
+            );
+          })
         )}
         <div ref={messagesEndRef} />
       </div>
@@ -442,19 +628,26 @@ export default function ChatPanel() {
             className="w-full p-2.5 pr-10 text-xs bg-transparent text-[var(--text-primary)] placeholder:text-[var(--text-muted)] resize-none outline-none max-h-32 disabled:opacity-50"
           />
 
-          <button
-            type="button"
-            disabled={!input.trim() || !sessionId || isQuerying}
-            onClick={handleSubmit}
-            className="absolute right-2 bottom-2 p-1.5 rounded bg-[var(--color-accent)] text-white hover:bg-[var(--color-accent-hover)] transition-colors disabled:opacity-30 disabled:hover:bg-[var(--color-accent)]"
-            title="Send question"
-          >
-            {isQuerying ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
+          {isQuerying ? (
+            <button
+              type="button"
+              onClick={handleStopStreaming}
+              className="absolute right-2 bottom-2 p-1.5 rounded bg-rose-500/90 text-white hover:bg-rose-500 transition-colors"
+              title="Stop generating"
+            >
+              <Square className="w-3.5 h-3.5 fill-current" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={!input.trim() || !sessionId}
+              onClick={handleSubmit}
+              className="absolute right-2 bottom-2 p-1.5 rounded bg-[var(--color-accent)] text-white hover:bg-[var(--color-accent-hover)] transition-colors disabled:opacity-30 disabled:hover:bg-[var(--color-accent)]"
+              title="Send question"
+            >
               <CornerDownLeft className="w-3.5 h-3.5" />
-            )}
-          </button>
+            </button>
+          )}
         </div>
       </div>
     </div>

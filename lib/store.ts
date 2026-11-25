@@ -28,6 +28,8 @@ export interface ChatMessage {
   citations?: CitationInfo[];
   sources?: SourceInfo[];
   citation_check?: CitationCheckResult;
+  followups?: string[];
+  error?: boolean;
   isStreaming?: boolean;
   timestamp: string;
 }
@@ -121,6 +123,7 @@ interface AppState {
   addMessage: (message: ChatMessage) => void;
   updateMessage: (id: string, update: Partial<ChatMessage>) => void;
   appendToMessage: (id: string, token: string) => void;
+  clearMessages: () => void;
   setQuerying: (isQuerying: boolean) => void;
   setCurrentStreamingId: (id: string | null) => void;
   setPendingQuestion: (q: string | null) => void;
@@ -230,6 +233,7 @@ export const useAppStore = create<AppState>()(
       setRightSidebarWidth: (width) => set({ rightSidebarWidth: width }),
 
       setSuggestedQuestions: (suggestedQuestions) => set({ suggestedQuestions }),
+      clearMessages: () => set({ messages: [], isQuerying: false, currentStreamingId: null }),
 
       setSession: (sessionId, files, suggestedQuestions) => {
         const activeDoc = files.length > 0 ? files[0].name : null;

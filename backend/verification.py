@@ -49,7 +49,7 @@ def get_nli_cross_encoder():
 
 META_PATTERNS = [
     r"^(?:here are|the following|according to|based on|as stated in|in the document)",
-    r"^(?:not found in the document|i could not find|no information is provided|none found)",
+    r"^(?:not found in the document|i couldn'?t find this in the document|i could not find|no information is provided|none found)",
     r"^(?:let me know if|feel free to|hope this helps|please note that)",
     r"^(?:summary|key highlights|details):?$",
 ]
@@ -130,10 +130,12 @@ def extract_citations_from_answer(answer: str, source_chunks: List[Dict[str, Any
             "section_path": section_path,
         }
 
-    # 1. Look for numeric chunk citations [1], [2], etc.
-    num_matches = re.finditer(r"\[(\d+)\]", answer)
+    # 1. Look for numeric chunk citations [1], [2], or 【1】
+    num_matches = re.finditer(r"(?:\[(\d+)\]|【(\d+)】)", answer)
     for m in num_matches:
-        idx_str = m.group(1)
+        idx_str = m.group(1) or m.group(2)
+        if not idx_str:
+            continue
         try:
             chunk_idx = int(idx_str) - 1
             if 0 <= chunk_idx < len(source_chunks):
@@ -174,7 +176,14 @@ def extract_citations_from_answer(answer: str, source_chunks: List[Dict[str, Any
             citations.append(build_citation(len(citations) + 1, matched_chunk))
 
     # 3. Fallback: If answer is substantive but model omitted bracket tags, reference top retrieved chunk
-    if not citations and source_chunks and "not found in the document" not in answer.lower():
+    lower_ans = answer.lower()
+    if (
+        not citations
+        and source_chunks
+        and "not found in the document" not in lower_ans
+        and "couldn't find this in the document" not in lower_ans
+        and "could not find this in the document" not in lower_ans
+    ):
         top = source_chunks[0]
         citations.append(build_citation(1, top))
 
@@ -194,24 +203,44 @@ def run_heuristic_nli_screen(premise: str, hypothesis: str, overlap_score: float
     prem_lower = premise.lower()
 
     # (a) Check for explicit numerical/currency/duration contradictions
-    hyp_nums = re.findall(r"(?:\$|usd|€|£)?\s*\b\d+(?:,\d{3})*(?:\.\d+)?\b", hyp_lower)
-    prem_nums = re.findall(r"(?:\$|usd|€|£)?\s*\b\d+(?:,\d{3})*(?:\.\d+)?\b", prem_lower)
+    hyp_nums = re.findall(r"(?:\$|usd|€|£)?\s*(?<![a-z])\d+(?:,\d{3})*(?:\.\d+)?\b", hyp_lower)
+    prem_nums = re.findall(r"(?:\$|usd|€|£)?\s*(?<![a-z])\d+(?:,\d{3})*(?:\.\d+)?\b", prem_lower)
 
-    # Check for direct numerical conflict when discussing the same subject
+    # Flag contradiction only when both sides cite numbers on the same subject, share NO numbers,
+    # and the claim is not a computed difference/range point (e.g. "97.5%" within "95.0% to 98.99%")
     if hyp_nums and prem_nums:
         hyp_set = set(re.sub(r"[^\d.]", "", n) for n in hyp_nums if n.strip())
         prem_set = set(re.sub(r"[^\d.]", "", n) for n in prem_nums if n.strip())
 
-        # If numbers exist on both sides and have no intersection while lexical overlap is high
-        if hyp_set and prem_set and not (hyp_set & prem_set) and overlap_score >= 0.30:
-            return "contradicted", 0.90, "contradiction"
+        if hyp_set and prem_set and not (hyp_set & prem_set):
+            # Allow values inside a stated numeric range (e.g. 97.5 inside [95.0, 98.99])
+            prem_vals = []
+            for p_num in prem_set:
+                try:
+                    prem_vals.append(float(p_num))
+                except ValueError:
+                    pass
+            hyp_vals = []
+            for h_num in hyp_set:
+                try:
+                    hyp_vals.append(float(h_num))
+                except ValueError:
+                    pass
+            in_range = (
+                len(prem_vals) >= 2
+                and len(hyp_vals) >= 1
+                and any(min(prem_vals) <= hv <= max(prem_vals) for hv in hyp_vals)
+            )
+            # Only treat as explicit numerical contradiction on very high lexical overlap (>= 0.55)
+            if not in_range and overlap_score >= 0.55:
+                return "contradicted", 0.90, "contradiction"
 
     # (b) Check for negation contradictions (one positive, one negative)
     neg_pattern = r"\b(?:not|never|no|neither|none|cannot|prohibited|denied|refused|non-refundable)\b"
     hyp_has_neg = bool(re.search(neg_pattern, hyp_lower))
     prem_has_neg = bool(re.search(neg_pattern, prem_lower))
 
-    if hyp_has_neg != prem_has_neg and overlap_score >= 0.40:
+    if hyp_has_neg != prem_has_neg and overlap_score >= 0.50:
         return "contradicted", 0.88, "contradiction"
 
     # (c) Check for directional / polar antonym contradictions

@@ -99,7 +99,9 @@ class Settings:
         self.EMBEDDING_MODEL: str = os.getenv("EMBEDDING_MODEL", "BAAI/bge-small-en-v1.5")
         self.CHUNK_SIZE: int = int(os.getenv("CHUNK_SIZE", "600"))
         self.CHUNK_OVERLAP: int = int(os.getenv("CHUNK_OVERLAP", "100"))
-        self.TOP_K: int = int(os.getenv("TOP_K", "6"))
+        self.TOP_K: int = int(os.getenv("TOP_K", "8"))
+        self.RERANK_ENABLED: bool = os.getenv("RERANK_ENABLED", "false").lower() in ("true", "1", "yes")
+        self.RERANK_MODEL: str = os.getenv("RERANK_MODEL", "Xenova/ms-marco-MiniLM-L-6-v2").strip()
 
         # 6. Upload & page constraints
         self.MAX_FILE_SIZE_MB: int = int(os.getenv("MAX_FILE_SIZE_MB", "15"))

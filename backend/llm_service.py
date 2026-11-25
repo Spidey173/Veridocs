@@ -37,11 +37,10 @@ def _get_cached_openai_client(base_url: str, api_key: str) -> OpenAI:
 
 SYSTEM_PROMPT = """You are Veridocs AI, a precise document intelligence assistant.
 Rules:
-- Be concise and answer directly using short bullets.
-- Do not use tables unless the user explicitly asks for a table.
-- Do not add conversational filler, preambles, or a closing recap line.
-- For every factual statement, cite your source using bracketed numbers corresponding to the context passages, like [1] or [2].
-- If the answer cannot be found in the provided excerpts, say exactly: "Not found in the document." Do not speculate or invent facts."""
+- Answer ONLY using the provided context excerpts and recent conversation history. Never invent facts or extrapolate beyond the text.
+- Start with a direct answer first, then provide concise supporting details (short bullets or brief paragraphs).
+- Cite every factual statement using bracketed numbers like [1] or [2] corresponding to the numbered context passages. Never use 【1】.
+- If the answer cannot be found in the provided excerpts, say exactly: "I couldn't find this in the document." Do not speculate."""
 
 
 def strip_raw_markers(text: str) -> str:
@@ -141,6 +140,7 @@ class LLMService:
             extra_body = {}
             if "groq.com" in self.base_url and "gpt-oss" in self.model:
                 extra_body["reasoning_format"] = "hidden"
+                extra_body["reasoning_effort"] = "low"
 
             response = self.client.chat.completions.create(
                 model=self.model,
@@ -186,6 +186,7 @@ class LLMService:
             extra_body = {}
             if "groq.com" in self.base_url and "gpt-oss" in self.model:
                 extra_body["reasoning_format"] = "hidden"
+                extra_body["reasoning_effort"] = "low"
 
             stream = self.client.chat.completions.create(
                 model=self.model,
@@ -195,13 +196,32 @@ class LLMService:
                 stream=True,
                 extra_body=extra_body if extra_body else None,
             )
+            marker_buf = ""
             for chunk in stream:
                 if chunk.choices and len(chunk.choices) > 0:
                     delta = chunk.choices[0].delta
                     if delta and delta.content:
-                        cleaned_token = strip_raw_markers(delta.content)
+                        marker_buf += delta.content
+                        # Hold trailing incomplete 【... marker until closing 】 arrives
+                        open_idx = marker_buf.rfind("【")
+                        close_idx = marker_buf.rfind("】")
+                        if open_idx != -1 and open_idx > close_idx:
+                            if len(marker_buf) - open_idx < 12:
+                                emit_part = marker_buf[:open_idx]
+                                marker_buf = marker_buf[open_idx:]
+                                if emit_part:
+                                    cleaned = strip_raw_markers(emit_part)
+                                    if cleaned:
+                                        yield cleaned
+                                continue
+                        cleaned_token = strip_raw_markers(marker_buf)
+                        marker_buf = ""
                         if cleaned_token:
                             yield cleaned_token
+            if marker_buf:
+                cleaned_tail = strip_raw_markers(marker_buf)
+                if cleaned_tail:
+                    yield cleaned_tail
         except Exception as e:
             logger.error(f"Streaming failed: {e}")
             yield f"\n\n[Error from LLM provider: {str(e)}]"

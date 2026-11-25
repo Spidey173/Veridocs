@@ -168,7 +168,7 @@ export interface HealthStatus {
 }
 
 export interface StreamEvent {
-  event: "token" | "citation" | "citation_check" | "error" | "done";
+  event: "token" | "citation" | "citation_check" | "followups" | "error" | "done";
   data: Record<string, unknown>;
 }
 
@@ -413,7 +413,8 @@ export async function* streamQuery(
   sessionId: string,
   question: string,
   history?: Array<{ role: string; content: string }>,
-  activeFiles?: string[]
+  activeFiles?: string[],
+  signal?: AbortSignal
 ): AsyncGenerator<StreamEvent> {
   const base = getApiBase();
   const userKey = getUserApiKey();
@@ -425,6 +426,7 @@ export async function* streamQuery(
   const res = await fetch(`${base}/api/query/stream`, {
     method: "POST",
     headers,
+    signal,
     body: JSON.stringify({
       session_id: sessionId,
       question,

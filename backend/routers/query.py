@@ -57,7 +57,7 @@ def rewrite_query_for_retrieval(question: str, history: Optional[List[Dict[str, 
         return question
 
     PRONOUN_OR_FOLLOWUP_RE = re.compile(
-        r"\b(it|its|they|their|them|he|him|his|she|her|this|that|these|those|first\s+one|second\s+one|last\s+one|former|latter)\b|^(what\s+about|how\s+about|tell\s+me\s+more|elaborate|explain\s+more|why\?|when\?|where\?|which\s+one\?)\b",
+        r"\b(it|its|they|their|them|he|him|his|she|her|this|that|these|those|first\s+one|second\s+one|last\s+one|second\s+role|first\s+role|previous\s+role|other\s+role|former|latter)\b|^(what\s+about|how\s+about|what\s+if|and\s+what|tell\s+me\s+more|elaborate|explain\s+more|why\?|when\?|where\?|which\s+one\?)\b",
         re.IGNORECASE,
     )
 
@@ -89,12 +89,13 @@ def rewrite_query_for_retrieval(question: str, history: Optional[List[Dict[str, 
         extra_body = {}
         if "groq.com" in llm.base_url and "gpt-oss" in llm.model:
             extra_body["reasoning_format"] = "hidden"
+            extra_body["reasoning_effort"] = "low"
 
         res = llm.client.chat.completions.create(
             model=llm.model,
             messages=messages,
             temperature=0.0,
-            max_tokens=40,
+            max_tokens=80,
             extra_body=extra_body if extra_body else None,
         )
         rewritten = res.choices[0].message.content.strip()
@@ -112,6 +113,138 @@ def rewrite_query_for_retrieval(question: str, history: Optional[List[Dict[str, 
 
 def _sse_event(event_type: str, data: Dict[str, Any]) -> str:
     return f"event: {event_type}\ndata: {json.dumps(data)}\n\n"
+
+
+_BROAD_QUERY_RE = re.compile(
+    r"\b(summarize|summary|overview|key\s+points|main\s+points|key\s+takeaways|main\s+risks|risks|liabilities|highlights|what\s+is\s+(?:this|the)\s+(?:document|agreement|report|resume)\s+about)\b",
+    re.IGNORECASE,
+)
+
+
+def is_broad_question(question: str) -> bool:
+    """Return True for high-level overview/summary/risk questions that need whole-document coverage."""
+    return bool(_BROAD_QUERY_RE.search(question or ""))
+
+
+def _load_cached_summary_report_chunks(session_id: str, active_files: Optional[List[str]]) -> List[Dict[str, Any]]:
+    """Load cached DocumentSummary / DocumentReport records for the session as high-level context chunks."""
+    chunks: List[Dict[str, Any]] = []
+    try:
+        from models_db import Document, DocumentSummary, DocumentReport
+
+        with database.get_db() as db:
+            q = db.query(Document).filter(Document.session_id == session_id)
+            if active_files:
+                q = q.filter(Document.filename.in_(list(active_files)))
+            docs = q.all()
+            doc_map = {d.id: d.filename for d in docs}
+            if not doc_map:
+                return []
+
+            summaries = (
+                db.query(DocumentSummary)
+                .filter(DocumentSummary.document_id.in_(list(doc_map.keys())), DocumentSummary.status == "ready")
+                .all()
+            )
+            for s in summaries:
+                fname = doc_map.get(s.document_id, "Document")
+                parts = []
+                if s.main_purpose:
+                    parts.append(f"Main Purpose: {s.main_purpose}")
+                if s.important_points:
+                    pts = "; ".join(str(p.get("text", p) if isinstance(p, dict) else p) for p in s.important_points[:5])
+                    if pts:
+                        parts.append(f"Important Points: {pts}")
+                if s.conclusion:
+                    parts.append(f"Conclusion: {s.conclusion}")
+                if parts:
+                    chunks.append(
+                        {
+                            "id": f"summary-{s.document_id}",
+                            "document_id": s.document_id,
+                            "source_file": fname,
+                            "filename": fname,
+                            "page": 1,
+                            "page_number": 1,
+                            "section_path": "Document Summary",
+                            "text": "\n".join(parts),
+                            "content": "\n".join(parts),
+                            "chunk_type": "text",
+                            "extraction_method": "text_layer",
+                            "relevance_score": 0.95,
+                        }
+                    )
+
+            reports = db.query(DocumentReport).filter(DocumentReport.document_id.in_(list(doc_map.keys()))).all()
+            for r in reports:
+                fname = doc_map.get(r.document_id, "Document")
+                parts = []
+                if r.executive_summary:
+                    parts.append(f"Executive Summary: {r.executive_summary}")
+                if r.risks:
+                    r_txt = "; ".join(str(x.get("text", x) if isinstance(x, dict) else x) for x in r.risks[:5])
+                    if r_txt:
+                        parts.append(f"Key Risks: {r_txt}")
+                if r.important_findings:
+                    f_txt = "; ".join(
+                        str(x.get("text", x) if isinstance(x, dict) else x) for x in r.important_findings[:5]
+                    )
+                    if f_txt:
+                        parts.append(f"Findings: {f_txt}")
+                if parts:
+                    chunks.append(
+                        {
+                            "id": f"report-{r.document_id}",
+                            "document_id": r.document_id,
+                            "source_file": fname,
+                            "filename": fname,
+                            "page": 1,
+                            "page_number": 1,
+                            "section_path": "Risk & Findings Report",
+                            "text": "\n".join(parts),
+                            "content": "\n".join(parts),
+                            "chunk_type": "text",
+                            "extraction_method": "text_layer",
+                            "relevance_score": 0.95,
+                        }
+                    )
+    except Exception as e:
+        logger.debug(f"Summary/report lookup skipped: {e}")
+    return chunks
+
+
+def _build_followup_suggestions(question: str, answer: str, chunks: List[Dict[str, Any]]) -> List[str]:
+    """Generate 2-3 concise contextual follow-up questions based on cited sections and answer."""
+    if (
+        not answer
+        or "couldn't find this in the document" in answer.lower()
+        or "not found in the document" in answer.lower()
+    ):
+        return []
+    suggestions: List[str] = []
+    seen: set[str] = set()
+    q_lower = question.lower()
+    for c in chunks:
+        sec = (c.get("section_path") or (c.get("metadata") or {}).get("section_path") or "").strip()
+        if not sec or sec in ("Document Summary", "Risk & Findings Report"):
+            continue
+        sec_clean = re.sub(r"^\d+(?:\.\d+)*\.?\s*", "", sec).strip(" :")
+        if not sec_clean or len(sec_clean) > 55:
+            continue
+        if sec_clean.lower() in q_lower:
+            continue
+        cand = f"What are the key details in {sec_clean}?"
+        if cand.lower() not in seen:
+            seen.add(cand.lower())
+            suggestions.append(cand)
+        if len(suggestions) >= 3:
+            break
+    if not suggestions:
+        suggestions = [
+            "Can you elaborate on the key risks or obligations?",
+            "What are the main dates or deadlines mentioned?",
+        ]
+    return suggestions[:3]
 
 
 @router.post("/api/query", response_model=QueryResponse)
@@ -166,15 +299,31 @@ async def query_documents(request: Request, body: QueryRequest):
         logger.debug(f"Graph QA routing bypassed: {eg}")
 
     # Retrieve vector chunks without blocking the event loop
-    vector_chunks = await asyncio.to_thread(
-        VectorStore.search,
-        session_id=body.session_id,
-        query=search_query,
-        active_files=body.active_files,
-    )
+    broad = is_broad_question(search_query) or is_broad_question(body.question)
+    if broad:
+        summary_chunks = await asyncio.to_thread(_load_cached_summary_report_chunks, body.session_id, body.active_files)
+        vector_chunks = await asyncio.to_thread(
+            VectorStore.search_stratified,
+            session_id=body.session_id,
+            query=search_query,
+            top_k=10,
+            active_files=body.active_files,
+        )
+        if summary_chunks:
+            vector_chunks = summary_chunks[:3] + vector_chunks[:8]
+            retrieval_strategy = "summary_stratified"
+        else:
+            retrieval_strategy = "stratified"
+    else:
+        vector_chunks = await asyncio.to_thread(
+            VectorStore.search,
+            session_id=body.session_id,
+            query=search_query,
+            active_files=body.active_files,
+        )
 
     if graph_chunks:
-        chunks = graph_chunks[:4] + vector_chunks[:3]
+        chunks = graph_chunks[:4] + vector_chunks[:4]
     else:
         chunks = vector_chunks
 
@@ -184,7 +333,7 @@ async def query_documents(request: Request, body: QueryRequest):
 
     if not chunks:
         return QueryResponse(
-            answer="Not found in the document.",
+            answer="I couldn't find this in the document.",
             sources=[],
             citations=[],
             citation_check=None,
@@ -201,11 +350,13 @@ async def query_documents(request: Request, body: QueryRequest):
         raise HTTPException(status_code=500, detail=f"LLM request error: {str(e)}")
 
     # 5. Extract citations and check grounding
+    lower_ans = answer.lower()
     is_system_notice = (
         not llm.is_configured()
         or answer.strip().startswith("⚠️")
         or "No LLM is configured" in answer
-        or "not found in the document" in answer.lower()
+        or "not found in the document" in lower_ans
+        or "couldn't find this in the document" in lower_ans
     )
     citations = extract_citations_from_answer(answer, chunks) if not is_system_notice else []
     check_result = await asyncio.to_thread(check_citations, answer, chunks) if not is_system_notice else None
@@ -299,15 +450,33 @@ async def stream_query_endpoint(request: Request, body: StreamQueryRequest):
                 logger.debug(f"Graph QA routing bypassed in stream: {eg}")
 
             # Retrieve top vector chunks without blocking the event loop
-            vector_chunks = await asyncio.to_thread(
-                VectorStore.search,
-                session_id=body.session_id,
-                query=search_query,
-                active_files=body.active_files,
-            )
+            broad = is_broad_question(search_query) or is_broad_question(body.question)
+            if broad:
+                summary_chunks = await asyncio.to_thread(
+                    _load_cached_summary_report_chunks, body.session_id, body.active_files
+                )
+                vector_chunks = await asyncio.to_thread(
+                    VectorStore.search_stratified,
+                    session_id=body.session_id,
+                    query=search_query,
+                    top_k=10,
+                    active_files=body.active_files,
+                )
+                if summary_chunks:
+                    vector_chunks = summary_chunks[:3] + vector_chunks[:8]
+                    retrieval_strategy = "summary_stratified"
+                else:
+                    retrieval_strategy = "stratified"
+            else:
+                vector_chunks = await asyncio.to_thread(
+                    VectorStore.search,
+                    session_id=body.session_id,
+                    query=search_query,
+                    active_files=body.active_files,
+                )
 
             if graph_chunks:
-                chunks = graph_chunks[:4] + vector_chunks[:3]
+                chunks = graph_chunks[:4] + vector_chunks[:4]
             else:
                 chunks = vector_chunks
 
@@ -316,7 +485,7 @@ async def stream_query_endpoint(request: Request, body: StreamQueryRequest):
             )
 
             if not chunks:
-                yield _sse_event("token", {"text": "Not found in the document."})
+                yield _sse_event("token", {"text": "I couldn't find this in the document."})
                 yield _sse_event("done", {})
                 return
 
@@ -329,12 +498,14 @@ async def stream_query_endpoint(request: Request, body: StreamQueryRequest):
                 yield _sse_event("token", {"text": token})
 
             # 5. Extract citations and check grounding ONLY on real answers
+            lower_full = full_answer.lower()
             is_system_notice = (
                 not llm.is_configured()
                 or full_answer.strip().startswith("⚠️")
                 or "No LLM is configured" in full_answer
                 or "Rate Limit Reached" in full_answer
-                or "not found in the document" in full_answer.lower()
+                or "not found in the document" in lower_full
+                or "couldn't find this in the document" in lower_full
             )
 
             if full_answer and not is_system_notice:
@@ -345,6 +516,10 @@ async def stream_query_endpoint(request: Request, body: StreamQueryRequest):
                 check_result = await asyncio.to_thread(check_citations, full_answer, chunks)
                 if check_result.get("total_claims", 0) > 0:
                     yield _sse_event("citation_check", check_result)
+
+                followups = _build_followup_suggestions(body.question, full_answer, chunks)
+                if followups:
+                    yield _sse_event("followups", {"suggestions": followups})
 
                 try:
                     database.log_query(
