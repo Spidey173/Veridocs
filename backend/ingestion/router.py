@@ -3,6 +3,8 @@ Ingestion router: Magic-bytes verification, security limits, image-to-PDF conver
 and parser backend dispatching.
 """
 
+import os
+import uuid
 import zipfile
 import logging
 from pathlib import Path
@@ -130,10 +132,16 @@ def convert_image_to_pdf(image_path: Path, output_pdf_path: Path) -> Path:
             frames = [img.convert("RGB")]
 
         first = frames[0]
-        if len(frames) > 1:
-            first.save(output_pdf_path, "PDF", resolution=150.0, save_all=True, append_images=frames[1:])
-        else:
-            first.save(output_pdf_path, "PDF", resolution=150.0)
+        tmp_path = output_pdf_path.with_name(f".tmp_{uuid.uuid4().hex}_{output_pdf_path.name}")
+        try:
+            if len(frames) > 1:
+                first.save(tmp_path, "PDF", resolution=150.0, save_all=True, append_images=frames[1:])
+            else:
+                first.save(tmp_path, "PDF", resolution=150.0)
+            os.replace(tmp_path, output_pdf_path)
+        finally:
+            if tmp_path.exists():
+                tmp_path.unlink(missing_ok=True)
 
     logger.info(f"Converted image '{image_path.name}' to PDF: '{output_pdf_path.name}' ({len(frames)} pages)")
     return output_pdf_path

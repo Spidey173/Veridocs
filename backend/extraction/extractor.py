@@ -132,6 +132,22 @@ class SchemaExtractor:
             else:
                 extracted_data["deadlines"] = [d_obj] if d_obj.get("description") or d_obj.get("quote") else []
 
+        # Normalize scalar/list entries so FieldsViewer never drops raw LLM values
+        for key in list(extracted_data.keys()):
+            val = extracted_data[key]
+            if val is None:
+                continue
+            if isinstance(val, (str, int, float, bool)):
+                extracted_data[key] = {"value": val, "page": 1, "quote": "", "confidence": 0.75}
+            elif isinstance(val, list):
+                norm_list = []
+                for item in val:
+                    if isinstance(item, dict):
+                        norm_list.append(item)
+                    elif item is not None:
+                        norm_list.append({"value": str(item), "page": 1, "quote": "", "confidence": 0.75})
+                extracted_data[key] = norm_list
+
         # 3. Post-Check: Verbatim quote-in-page verification
         total_fields = 0
         verified_fields = 0

@@ -115,6 +115,7 @@ def classify_document_heuristics(text: str, filename: str = "") -> Tuple[str, fl
         p in t
         for p in [
             "master services agreement",
+            "master cloud services",
             "services agreement",
             "non-disclosure agreement",
             "lease agreement",
@@ -126,11 +127,11 @@ def classify_document_heuristics(text: str, filename: str = "") -> Tuple[str, fl
         contract_score += 5
     if "confidential information" in t or "confidentiality period" in t:
         contract_score += 3
-    if "in witness whereof" in t or "parties hereby agree" in t or "by and between" in t:
+    if "in witness whereof" in t or "parties hereby agree" in t or "by and between" in t or "entered into as of" in t:
         contract_score += 4
     if "governing law" in t or "jurisdiction" in t:
         contract_score += 3
-    if "term and termination" in t or "limitation of liability" in t or "lease term" in t:
+    if "term and termination" in t or "limitation of liability" in t or "lease term" in t or "indemnify" in t:
         contract_score += 3
 
     # Research paper indicators

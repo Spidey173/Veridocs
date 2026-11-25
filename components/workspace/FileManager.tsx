@@ -125,7 +125,8 @@ export default function FileManager() {
     setUploadProgress(15);
 
     try {
-      const blobUrls: Record<string, string> = {};
+      const existingLocalUrls = useAppStore.getState().localFileUrls;
+      const blobUrls: Record<string, string> = { ...existingLocalUrls };
       acceptedFiles.forEach((f) => {
         blobUrls[f.name] = URL.createObjectURL(f);
       });
@@ -142,10 +143,15 @@ export default function FileManager() {
           status: "queued",
         };
 
-        // Add file immediately with "queued" status
-        const merged = [...files.filter((x) => x.name !== f.name), initialFile];
-        setSession(targetSessionId, merged);
-        setActiveDocument(f.name);
+        // Add file without wiping existing chat messages
+        const currentFiles = useAppStore.getState().files;
+        const merged = [...currentFiles.filter((x) => x.name !== f.name), initialFile];
+        useAppStore.setState({
+          sessionId: targetSessionId,
+          files: merged,
+          activeDocumentName: f.name,
+          currentPage: 1,
+        });
 
         try {
           const resp = await uploadDocumentAsync(f, targetSessionId);
@@ -163,10 +169,15 @@ export default function FileManager() {
             });
 
             if (ev.status === "ready" || ev.status === "failed") {
-              // Load tables if ready
               if (ev.status === "ready") {
                 fetchDocumentTables(resp.document_id).then((tabs) => {
                   setDocumentTables(resp.document_id, tabs);
+                });
+                fetchDocumentExtraction(resp.document_id).then((ext) => {
+                  if (ext) {
+                    setDocumentExtraction(resp.document_id, ext);
+                    updateFile(f.name, { doc_type: ext.schema_type });
+                  }
                 });
               }
               unsubscribe();
@@ -184,6 +195,8 @@ export default function FileManager() {
     } catch (err) {
       console.error("Upload error:", err);
       setUploading(false);
+    } finally {
+      e.target.value = "";
     }
   };
 
