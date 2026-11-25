@@ -550,7 +550,7 @@ export async function updateDocumentExtraction(
 export async function overrideDocumentType(
   documentId: string,
   docType: string
-): Promise<{ document_id: string; doc_type: string }> {
+): Promise<{ document_id: string; doc_type: string; extraction?: ExtractionResult | null }> {
   const base = getApiBase();
   const res = await fetch(`${base}/documents/${documentId}/type`, {
     method: "PATCH",

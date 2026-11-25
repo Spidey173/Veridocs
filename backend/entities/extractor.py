@@ -33,12 +33,17 @@ DATE_REGEX = re.compile(
     r"\b(?:19|20)\d{2}[-/](?:0[1-9]|1[0-2])[-/](?:0[1-9]|[12]\d|3[01])\b|"
     r"\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{1,2},?\s+(?:19|20)\d{2}\b|"
     r"\b\d{1,2}\s+(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+(?:19|20)\d{2}\b|"
+    r"\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+(?:19|20)\d{2}\b|"
     r"\bQ[1-4]\s+(?:19|20)\d{2}\b",
     re.IGNORECASE,
 )
 
 ORG_SUFFIX_REGEX = re.compile(
-    r"\b([A-Z][a-zA-Z0-9&.\'-]+(?:\s+[A-Z][a-zA-Z0-9&.\'-]+)*\s+(?:Corp(?:oration)?|Inc(?:orporated)?|LLC|Ltd|Group|Holdings|Partners|Company|Co\.|Bank|Services|Depot|Logistics))\b"
+    r"\b([A-Z][a-zA-Z0-9&.\'-]+(?:\s+[A-Z][a-zA-Z0-9&.\'-]+)*\s+(?:Corp(?:oration)?|Inc(?:orporated)?|LLC|Ltd|Group|Holdings|Partners|Company|Co\.|Bank|Services|Depot|Logistics|Systems|Labs|Technologies|Solutions|University|Institute|College|Academy))\b"
+)
+
+LOCATION_REGEX = re.compile(
+    r"\b([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?,\s*(?:India|USA|United\s+States|UK|United\s+Kingdom|Canada|Germany|Singapore|CA|NY|TX|WA|IL|DE|MA|KA))\b"
 )
 
 JURISDICTION_REGEX = re.compile(
@@ -273,7 +278,24 @@ class EntityExtractor:
                 }
             )
 
-        # 7. Person names
+        # 7. Location (City, Country/State)
+        for m in LOCATION_REGEX.finditer(text):
+            raw = m.group(1).strip()
+            extracted.append(
+                {
+                    "document_id": document_id,
+                    "page_number": page_number,
+                    "chunk_id": chunk_id,
+                    "label": "location",
+                    "text": raw,
+                    "normalized": raw,
+                    "start_offset": m.start(1),
+                    "end_offset": m.end(1),
+                    "score": 0.90,
+                }
+            )
+
+        # 8. Person names (explicit labels or page-1 header name on resumes/articles)
         person_matches = re.finditer(r"\b(?:Name:\s*|Employee:\s*|by:\s*)([A-Z][a-z]+(?:\s+[A-Z][a-z]+)+)\b", text)
         for m in person_matches:
             raw = m.group(1).strip()
@@ -290,6 +312,33 @@ class EntityExtractor:
                     "score": 0.90,
                 }
             )
+
+        # Also detect top header full name when followed by contact metadata (email/phone/LinkedIn/GitHub)
+        clean_body = re.sub(r"^\[Document:[^\]]+\]\s*", "", text).strip()
+        if page_number == 1 and any(
+            k in clean_body.lower() for k in ("@", "linkedin", "github", "resume", "+91", "+1")
+        ):
+            header_m = re.match(
+                r"^([A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]*){1,3})(?=\s+[A-Z][a-z]+,|\s*\||\s*\n|\s+-)", clean_body
+            )
+            if header_m:
+                cand = header_m.group(1).strip()
+                if not any(
+                    w in cand.upper() for w in ("RESUME", "CURRICULUM", "AGREEMENT", "CONTRACT", "INVOICE", "SUMMARY")
+                ):
+                    extracted.append(
+                        {
+                            "document_id": document_id,
+                            "page_number": page_number,
+                            "chunk_id": chunk_id,
+                            "label": "person",
+                            "text": cand,
+                            "normalized": cand,
+                            "start_offset": header_m.start(1),
+                            "end_offset": header_m.end(1),
+                            "score": 0.92,
+                        }
+                    )
 
         return extracted
 

@@ -38,6 +38,9 @@ class KnowledgeGraphBuilder:
             logger.warning(f"Document {document_id} not found for graph construction.")
             return {"nodes": [], "edges": []}
 
+        # Clear previous edges for this document so rebuilds/reclassifications stay clean
+        self.db.query(GraphEdge).filter(GraphEdge.document_id == document_id).delete(synchronize_session=False)
+
         pages = {p.page_number: p.text for p in doc.pages}
 
         # 1. Document Node
@@ -79,15 +82,12 @@ class KnowledgeGraphBuilder:
                 page_text=pages.get(clause.page_start, ""),
             )
 
-        # 3. Process Entities (Organizations, Persons, Dates, Money)
+        # 3. Process Entities (Organizations, Persons, Dates, Money, Location, Jurisdiction, Party)
         entities = self.db.query(Entity).filter(Entity.document_id == document_id).all()
         for ent in entities:
             label = ent.label.capitalize()
-            if label not in ("Organization", "Person", "Date", "Money"):
-                if label == "Party":
-                    label = "Party"
-                else:
-                    continue
+            if label not in ("Organization", "Person", "Date", "Money", "Location", "Jurisdiction", "Party"):
+                continue
 
             raw_text = ent.text.strip()
             if len(raw_text) < 2:
@@ -183,7 +183,7 @@ class KnowledgeGraphBuilder:
 
             # (c) Signatures
             signer_entry = fields.get("signed_by") or fields.get("signatory") or {}
-            signer_name = signer_entry.get("value")
+            signer_name = signer_entry.get("value") if isinstance(signer_entry, dict) else None
             if signer_name:
                 s_id, s_canon, _ = self.resolver.resolve_entity(str(signer_name), "Person", existing_db_nodes)
                 s_node = self._get_or_create_node(s_id, "Person", str(signer_name), s_canon, doc.id)
@@ -197,6 +197,48 @@ class KnowledgeGraphBuilder:
                     quote=signer_entry.get("quote", str(signer_name)),
                     page_text=pages.get(s_page, ""),
                 )
+
+            # (d) Resume / Research Paper nodes (candidate_name, authors, education)
+            cand_entry = fields.get("candidate_name")
+            if isinstance(cand_entry, dict) and cand_entry.get("value"):
+                c_name = str(cand_entry["value"]).strip()
+                c_id, c_canon, _ = self.resolver.resolve_entity(c_name, "Person", existing_db_nodes)
+                c_node = self._get_or_create_node(c_id, "Person", c_name, c_canon, doc.id)
+                c_page = cand_entry.get("page", 1)
+                self._create_edge(
+                    source_id=c_node.id,
+                    target_id=doc_node_id,
+                    relation="CANDIDATE_OF",
+                    document_id=doc.id,
+                    page_number=c_page,
+                    quote=cand_entry.get("quote", c_name),
+                    page_text=pages.get(c_page, ""),
+                )
+
+            for list_key, rel_name, node_lbl in [
+                ("education", "STUDIED_AT", "Organization"),
+                ("authors", "AUTHORED_BY", "Person"),
+            ]:
+                items = fields.get(list_key)
+                if isinstance(items, list):
+                    for item in items[:6]:
+                        val = item.get("value") if isinstance(item, dict) else item
+                        if not val:
+                            continue
+                        val_str = str(val).strip()[:100]
+                        n_id, n_canon, _ = self.resolver.resolve_entity(val_str, node_lbl, existing_db_nodes)
+                        n_obj = self._get_or_create_node(n_id, node_lbl, val_str, n_canon, doc.id)
+                        n_page = item.get("page", 1) if isinstance(item, dict) else 1
+                        n_quote = item.get("quote", val_str) if isinstance(item, dict) else val_str
+                        self._create_edge(
+                            source_id=n_obj.id,
+                            target_id=doc_node_id,
+                            relation=rel_name,
+                            document_id=doc.id,
+                            page_number=n_page,
+                            quote=n_quote,
+                            page_text=pages.get(n_page, ""),
+                        )
 
         self.db.commit()
         return self.get_document_graph(document_id)

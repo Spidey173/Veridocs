@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAppStore } from "@/lib/store";
 import {
   CheckCircle2,
@@ -20,11 +20,16 @@ interface Props {
 }
 
 export default function FieldsViewer({ documentId, extraction, currentDocType }: Props) {
-  const { setCurrentPage, updateExtractionUserEdit, updateFile, activeDocumentName } = useAppStore();
+  const { setCurrentPage, updateExtractionUserEdit, setDocumentExtraction, updateFile, activeDocumentName } = useAppStore();
   const [editingField, setEditingField] = useState<string | null>(null);
   const [editValue, setEditValue] = useState<string>("");
   const [isSaving, setIsSaving] = useState(false);
+  const [isReextracting, setIsReextracting] = useState(false);
   const [docTypeSelector, setDocTypeSelector] = useState<string>(currentDocType || extraction?.schema_type || "other");
+
+  useEffect(() => {
+    setDocTypeSelector(currentDocType || extraction?.schema_type || "other");
+  }, [documentId, currentDocType, extraction?.schema_type]);
 
   const fields = extraction?.fields || {};
   const userEdits = extraction?.user_edits || {};
@@ -32,13 +37,19 @@ export default function FieldsViewer({ documentId, extraction, currentDocType }:
 
   const handleDocTypeChange = async (newType: string) => {
     setDocTypeSelector(newType);
+    setIsReextracting(true);
     try {
-      await overrideDocumentType(documentId, newType);
+      const res = await overrideDocumentType(documentId, newType);
       if (activeDocumentName) {
         updateFile(activeDocumentName, { doc_type: newType });
       }
+      if (res.extraction) {
+        setDocumentExtraction(documentId, res.extraction);
+      }
     } catch (e) {
       console.error("Failed to override doc type:", e);
+    } finally {
+      setIsReextracting(false);
     }
   };
 
@@ -82,8 +93,9 @@ export default function FieldsViewer({ documentId, extraction, currentDocType }:
           </span>
           <select
             value={docTypeSelector}
+            disabled={isReextracting}
             onChange={(e) => handleDocTypeChange(e.target.value)}
-            className="text-xs bg-muted border border-border rounded px-2 py-0.5 font-medium text-foreground capitalize focus:outline-none focus:ring-1 focus:ring-primary"
+            className="text-xs bg-muted border border-border rounded px-2 py-0.5 font-medium text-foreground capitalize focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50"
           >
             <option value="invoice">Invoice</option>
             <option value="contract">Contract</option>

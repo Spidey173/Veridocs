@@ -341,7 +341,7 @@ async def update_document_extraction(document_id: str, payload: Dict[str, Any] =
 @router.patch("/documents/{document_id}/type")
 @router.patch("/api/documents/{document_id}/type")
 async def override_document_type(document_id: str, payload: Dict[str, Any] = Body(...)):
-    """Allow user to manually override classified document type (e.g. invoice, contract)."""
+    """Allow user to manually override classified document type and re-run extraction + graph."""
     doc = database.get_document(document_id)
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found.")
@@ -351,10 +351,52 @@ async def override_document_type(document_id: str, payload: Dict[str, Any] = Bod
         raise HTTPException(status_code=400, detail="Missing 'doc_type' in payload.")
 
     database.update_document_classification(document_id, doc_type=new_type, confidence=1.0)
+
+    # Re-run structured schema extraction & knowledge graph for the new document type
+    updated_extraction = None
+    try:
+        from models_db import DocumentPage
+        from extraction.extractor import SchemaExtractor
+        from graph.builder import KnowledgeGraphBuilder
+
+        with database.get_db() as db:
+            page_rows = (
+                db.query(DocumentPage)
+                .filter(DocumentPage.document_id == document_id)
+                .order_by(DocumentPage.page_number)
+                .all()
+            )
+            pages_payload = [{"page_number": p.page_number, "text": p.text or ""} for p in page_rows]
+
+        if pages_payload:
+            tables = database.get_tables(document_id)
+            ext_res = SchemaExtractor().extract(
+                document_id=document_id, doc_type=new_type, pages=pages_payload, tables=tables
+            )
+            database.save_extraction(
+                document_id=document_id,
+                schema_type=new_type,
+                json_data=ext_res.get("fields", {}),
+                verified_ratio=ext_res.get("verified_ratio", 0.0),
+            )
+            with database.get_db() as db:
+                KnowledgeGraphBuilder(db).build_for_document(document_id)
+            updated_extraction = {
+                "document_id": document_id,
+                "filename": doc["filename"],
+                "schema_type": new_type,
+                "fields": ext_res.get("fields", {}),
+                "verified_ratio": ext_res.get("verified_ratio", 0.0),
+                "user_edits": {},
+            }
+    except Exception as e:
+        logger.warning(f"Re-extraction after type override failed for {document_id}: {e}")
+
     return {
         "document_id": document_id,
         "doc_type": new_type,
         "message": f"Document classified type overridden to '{new_type}'.",
+        "extraction": updated_extraction,
     }
 
 

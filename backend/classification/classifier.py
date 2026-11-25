@@ -54,13 +54,20 @@ def classify_document(pages: List[Dict[str, Any]], filename: str = "") -> Tuple[
         try:
             client = openai.OpenAI(base_url=settings.LLM_BASE_URL, api_key=settings.LLM_API_KEY, timeout=12.0)
 
+            model_name = settings.EXTRACTION_MODEL or settings.LLM_MODEL or "gpt-4o-mini"
+            extra_body = {}
+            if "groq.com" in settings.LLM_BASE_URL and "gpt-oss" in model_name:
+                extra_body["reasoning_format"] = "hidden"
+                extra_body["reasoning_effort"] = "low"
+
             prompt = f"Filename: {filename}\n\nDocument Content:\n{sample_text[:3000]}"
             response = client.chat.completions.create(
-                model=settings.EXTRACTION_MODEL or settings.LLM_MODEL or "gpt-4o-mini",
+                model=model_name,
                 messages=[{"role": "system", "content": CLASSIFICATION_PROMPT}, {"role": "user", "content": prompt}],
                 response_format={"type": "json_object"},
                 temperature=0.0,
-                max_tokens=150,
+                max_tokens=200,
+                extra_body=extra_body if extra_body else None,
             )
 
             raw = response.choices[0].message.content or "{}"

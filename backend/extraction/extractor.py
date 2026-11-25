@@ -327,27 +327,96 @@ class SchemaExtractor:
                 ],
             }
 
-        else:  # research_paper or other
-            title_quote = first_page_text.split("\n")[0].strip() if first_page_text else "Document Overview"
+        elif doc_type == "resume":
+            lines = [ln.strip() for ln in first_page_text.splitlines() if ln.strip()]
+            candidate_name = lines[0][:100] if lines else "Candidate"
+            contact_line = ""
+            for ln in lines[1:5]:
+                if "@" in ln or "+" in ln or "linkedin" in ln.lower() or "github" in ln.lower() or "|" in ln:
+                    contact_line = ln[:200]
+                    break
+
+            summary_val = ""
+            sum_m = re.search(
+                r"(?:PROFESSIONAL\s+SUMMARY|SUMMARY|PROFILE|OBJECTIVE)[:\s]*([\s\S]{20,500}?)(?=\n(?:WORK\s+EXPERIENCE|EXPERIENCE|EDUCATION|SKILLS|PROJECTS)|$)",
+                all_text,
+                re.IGNORECASE,
+            )
+            if sum_m:
+                summary_val = " ".join(sum_m.group(1).split())[:400]
+
+            edu_items: List[Dict[str, Any]] = []
+            for p in pages:
+                p_num = p.get("page_number") or p.get("page", 1)
+                for ln in (p.get("text") or "").splitlines():
+                    s = ln.strip()
+                    if (
+                        any(
+                            kw in s.lower()
+                            for kw in (
+                                "university",
+                                "institute",
+                                "college",
+                                "b.tech",
+                                "m.tech",
+                                "b.s.",
+                                "m.s.",
+                                "mca",
+                                "bca",
+                                "master",
+                                "bachelor",
+                                "ph.d",
+                            )
+                        )
+                        and 8 <= len(s) <= 180
+                    ):
+                        edu_items.append({"value": s, "page": p_num, "quote": s, "confidence": 0.90})
+                        if len(edu_items) >= 5:
+                            break
+
+            skill_items: List[Dict[str, Any]] = []
+            skill_m = re.search(
+                r"(?:TECHNICAL\s+SKILLS|CORE\s+TECHNICAL\s+SKILLS|SKILLS)[:\s]*([\s\S]{10,450}?)(?=\n[A-Z ]{4,}:|$)",
+                all_text,
+                re.IGNORECASE,
+            )
+            if skill_m:
+                raw_skills = re.split(r"[,|\n•]+", skill_m.group(1))
+                for sk in raw_skills:
+                    sk_c = sk.strip(" -:\t")
+                    if 2 <= len(sk_c) <= 60:
+                        skill_items.append({"value": sk_c, "page": 1, "quote": sk_c, "confidence": 0.85})
+                    if len(skill_items) >= 12:
+                        break
+
+            res_data: Dict[str, Any] = {
+                "candidate_name": {"value": candidate_name, "page": 1, "quote": candidate_name, "confidence": 0.92},
+                "contact": {
+                    "value": contact_line or "Not specified",
+                    "page": 1,
+                    "quote": contact_line,
+                    "confidence": 0.88,
+                },
+                "education": edu_items,
+                "skills": skill_items,
+            }
+            if summary_val:
+                res_data["summary"] = {"value": summary_val, "page": 1, "quote": summary_val[:180], "confidence": 0.90}
+            return res_data
+
+        else:  # research_paper or other (never emit fake hardcoded metadata)
+            lines = [ln.strip() for ln in first_page_text.splitlines() if ln.strip()]
+            title_quote = lines[0][:150] if lines else "Document Overview"
             return {
                 "title": {"value": title_quote, "page": 1, "quote": title_quote, "confidence": 0.90},
-                "authors": [{"value": "Veridocs Research Team", "page": 1, "quote": "", "confidence": 0.80}],
-                "venue": {"value": "Technical Report", "page": 1, "quote": "", "confidence": 0.75},
-                "year": {"value": "2026", "page": 1, "quote": "", "confidence": 0.80},
                 "abstract": {
                     "value": first_page_text[:300],
                     "page": 1,
                     "quote": first_page_text[:150],
                     "confidence": 0.92,
                 },
-                "key_findings": [
-                    {
-                        "value": "High precision document extraction and verification",
-                        "page": 1,
-                        "quote": "",
-                        "confidence": 0.85,
-                    }
-                ],
+                "authors": [],
+                "key_findings": [],
                 "datasets": [],
                 "limitations": [],
             }
@@ -384,6 +453,12 @@ class SchemaExtractor:
                 "Include deadlines as an array of {description, date, quote, page} objects with exact verbatim quotes."
             )
 
+        elif doc_type == "resume":
+            extra_guidance = (
+                "Include candidate_name, contact, summary, experience (array of {value, page, quote}), "
+                "education (array of {value, page, quote}), and skills (array of {value, page, quote})."
+            )
+
         sys_prompt = f"""You are a precise data extraction engine.
 Extract all structured fields for document type '{doc_type}'.
 {extra_guidance}
@@ -395,12 +470,19 @@ EVERY single field MUST be an object with:
 
 Output valid JSON matching this schema for {doc_type}."""
 
+        model_name = settings.EXTRACTION_MODEL or settings.LLM_MODEL or "gpt-4o-mini"
+        extra_body = {}
+        if "groq.com" in settings.LLM_BASE_URL and "gpt-oss" in model_name:
+            extra_body["reasoning_format"] = "hidden"
+            extra_body["reasoning_effort"] = "low"
+
         response = client.chat.completions.create(
-            model=settings.EXTRACTION_MODEL or settings.LLM_MODEL or "gpt-4o-mini",
+            model=model_name,
             messages=[{"role": "system", "content": sys_prompt}, {"role": "user", "content": prompt_context}],
             response_format={"type": "json_object"},
             temperature=0.0,
-            max_tokens=1200,
+            max_tokens=1500,
+            extra_body=extra_body if extra_body else None,
         )
 
         raw = response.choices[0].message.content or "{}"
