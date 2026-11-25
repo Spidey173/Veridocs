@@ -274,74 +274,72 @@ export default function FileManager() {
 
   return (
     <div className="w-full h-full flex flex-col bg-[var(--bg-surface)] text-[var(--text-primary)] select-none">
-      {/* Clean Top Bar: Primary Tabs + Tools Dropdown + Pinned Add */}
-      <div className="h-10 px-2 border-b border-[var(--border-subtle)] flex items-center justify-between shrink-0 bg-[var(--bg-canvas)] relative">
-        <div className="flex items-center gap-0.5 min-w-0">
-          <button
-            type="button"
-            onClick={() => {
-              setActiveSidebarTab("documents");
-              setToolsOpen(false);
-            }}
-            className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition-colors whitespace-nowrap ${
-              activeSidebarTab === "documents"
-                ? "bg-[var(--bg-surface)] text-[var(--color-accent)] font-semibold shadow-sm"
-                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-            }`}
-          >
-            <FileText className="w-3.5 h-3.5 shrink-0" />
-            <span>Files ({files.length})</span>
-          </button>
+      {/* Clean Top Bar: 4 Evenly-Spaced Tabs (Zero Overlap) */}
+      <div className="h-10 px-1.5 border-b border-[var(--border-subtle)] flex items-center gap-1 shrink-0 bg-[var(--bg-canvas)] relative">
+        <button
+          type="button"
+          onClick={() => {
+            setActiveSidebarTab("documents");
+            setToolsOpen(false);
+          }}
+          className={`flex-1 min-w-0 flex items-center justify-center gap-1 px-1.5 py-1 rounded text-[11px] font-medium transition-colors truncate ${
+            activeSidebarTab === "documents"
+              ? "bg-[var(--bg-surface)] text-[var(--color-accent)] font-semibold shadow-sm"
+              : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+          }`}
+        >
+          <FileText className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">Files ({files.length})</span>
+        </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setActiveSidebarTab("summary");
-              setToolsOpen(false);
-            }}
-            className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition-colors whitespace-nowrap ${
-              activeSidebarTab === "summary"
-                ? "bg-[var(--bg-surface)] text-[var(--color-accent)] font-semibold shadow-sm"
-                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-            }`}
-          >
-            <Sparkles className="w-3.5 h-3.5 shrink-0" />
-            <span>Summary</span>
-          </button>
+        <button
+          type="button"
+          onClick={() => {
+            setActiveSidebarTab("summary");
+            setToolsOpen(false);
+          }}
+          className={`flex-1 min-w-0 flex items-center justify-center gap-1 px-1.5 py-1 rounded text-[11px] font-medium transition-colors truncate ${
+            activeSidebarTab === "summary"
+              ? "bg-[var(--bg-surface)] text-[var(--color-accent)] font-semibold shadow-sm"
+              : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+          }`}
+        >
+          <Sparkles className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">Summary</span>
+        </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setActiveSidebarTab("report");
-              setToolsOpen(false);
-            }}
-            className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition-colors whitespace-nowrap ${
-              activeSidebarTab === "report"
-                ? "bg-[var(--bg-surface)] text-[var(--color-accent)] font-semibold shadow-sm"
-                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-            }`}
-          >
-            <FileBarChart className="w-3.5 h-3.5 shrink-0" />
-            <span>Report</span>
-          </button>
+        <button
+          type="button"
+          onClick={() => {
+            setActiveSidebarTab("report");
+            setToolsOpen(false);
+          }}
+          className={`flex-1 min-w-0 flex items-center justify-center gap-1 px-1.5 py-1 rounded text-[11px] font-medium transition-colors truncate ${
+            activeSidebarTab === "report"
+              ? "bg-[var(--bg-surface)] text-[var(--color-accent)] font-semibold shadow-sm"
+              : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+          }`}
+        >
+          <FileBarChart className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">Report</span>
+        </button>
 
-          <button
-            type="button"
-            onClick={() => setToolsOpen((o) => !o)}
-            className={`flex items-center gap-0.5 px-2 py-1 rounded text-[11px] font-medium transition-colors whitespace-nowrap ${
-              activeSecondaryTool
-                ? "bg-[var(--bg-surface)] text-[var(--color-accent)] font-semibold shadow-sm"
-                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-            }`}
-            title="More document analysis tools"
-          >
-            <span>{activeSecondaryTool ? activeSecondaryTool.label : "Tools"}</span>
-            <ChevronDown className="w-3 h-3 shrink-0" />
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => setToolsOpen((o) => !o)}
+          className={`flex-1 min-w-0 flex items-center justify-center gap-0.5 px-1.5 py-1 rounded text-[11px] font-medium transition-colors truncate ${
+            activeSecondaryTool
+              ? "bg-[var(--bg-surface)] text-[var(--color-accent)] font-semibold shadow-sm"
+              : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+          }`}
+          title="More document analysis tools"
+        >
+          <span className="truncate">{activeSecondaryTool ? activeSecondaryTool.label : "Tools"}</span>
+          <ChevronDown className="w-3 h-3 shrink-0" />
+        </button>
 
         {toolsOpen && (
-          <div className="absolute left-2 top-11 z-40 w-60 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] shadow-xl p-1.5 space-y-0.5">
+          <div className="absolute right-1.5 top-11 z-40 w-60 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] shadow-xl p-1.5 space-y-0.5">
             {secondaryTools.map((tool) => {
               const Icon = tool.icon;
               const isActive = activeSidebarTab === tool.id;
@@ -375,17 +373,6 @@ export default function FileManager() {
           </div>
         )}
 
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          disabled={isUploading}
-          className="flex items-center gap-1 px-2 py-1 rounded bg-[var(--color-accent-subtle)] text-[var(--color-accent)] hover:bg-[var(--color-accent)] hover:text-white text-[11px] font-medium transition-colors shrink-0 ml-1"
-          title="Add PDF, DOCX, DOC, TXT, or Scanned Image"
-        >
-          <Plus className="w-3 h-3" />
-          <span>Add</span>
-        </button>
-
         <input
           ref={fileInputRef}
           type="file"
@@ -398,7 +385,18 @@ export default function FileManager() {
 
       {/* Tab 1: Documents */}
       {activeSidebarTab === "documents" && (
-        <div className="flex-1 overflow-y-auto p-2 space-y-1">
+        <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={isUploading}
+            className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md border border-dashed border-[var(--border-default)] hover:border-[var(--color-accent)] bg-[var(--bg-canvas)] hover:bg-[var(--color-accent-subtle)] text-[var(--text-secondary)] hover:text-[var(--color-accent)] text-[11px] font-medium transition-colors"
+            title="Add PDF, DOCX, DOC, TXT, or Scanned Image"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add Document</span>
+          </button>
+
           {files.length === 0 ? (
             <div className="p-4 text-center text-xs text-[var(--text-muted)]">
               <p>No documents in workspace.</p>
