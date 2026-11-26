@@ -240,3 +240,13 @@ def test_schema_extractor_unwraps_nested_wrapper_and_figure_entities(monkeypatch
 
     ner = EntityExtractor().extract_from_chunk(pages[0]["text"], page_number=3, chunk_id="c1")
     assert any("Figure 1: Glass PTx Apparatus" in e["text"] for e in ner)
+
+    # Empty LLM skeleton falls back to heuristic key_points extraction for 'other'
+    monkeypatch.setattr(
+        extractor,
+        "_llm_extract",
+        lambda *a, **kw: {"title": {"value": None}, "abstract": {"value": None}, "key_points": []},
+    )
+    fallback_out = extractor.extract("doc-fig-2", "other", pages)
+    assert fallback_out["fields"]["key_points"]
+    assert fallback_out["verified_ratio"] >= 0.9

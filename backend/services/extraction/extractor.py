@@ -132,6 +132,20 @@ class SchemaExtractor:
                 if only_key.lower() in (doc_type.lower(), "other", "fields", "data", "result"):
                     extracted_data = only_val
 
+        # Fall back to deterministic extraction if LLM returned an all-empty skeleton
+        def _field_has_value(v: Any) -> bool:
+            if v is None:
+                return False
+            if isinstance(v, dict):
+                val = v.get("value")
+                return val not in (None, "", [])
+            if isinstance(v, list):
+                return len(v) > 0
+            return bool(str(v).strip())
+
+        if isinstance(extracted_data, dict) and not any(_field_has_value(v) for v in extracted_data.values()):
+            extracted_data = self._heuristic_extract(doc_type, pages, tables)
+
         if doc_type == "contract" and isinstance(extracted_data.get("deadlines"), dict):
             d_obj = extracted_data["deadlines"]
             if isinstance(d_obj.get("value"), list):
@@ -441,13 +455,46 @@ class SchemaExtractor:
             return res_data
 
         # research_paper or other (never emit fake hardcoded metadata)
+        first_page_num = pages[0].get("page_number") or pages[0].get("page", 1) if pages else 1
         lines = [ln.strip() for ln in first_page_text.splitlines() if ln.strip()]
         title_quote = lines[0][:150] if lines else "Document Overview"
+        if doc_type == "other":
+            key_points: List[Dict[str, Any]] = []
+            seen_kp: set[str] = set()
+            for p in pages:
+                p_num = p.get("page_number") or p.get("page", 1)
+                for raw_ln in (p.get("text") or "").splitlines():
+                    cleaned = raw_ln.strip("•●▪◦-* \t\uf098")
+                    if 12 <= len(cleaned) <= 160 and cleaned.lower() not in seen_kp:
+                        seen_kp.add(cleaned.lower())
+                        key_points.append(
+                            {
+                                "value": cleaned,
+                                "page": p_num,
+                                "quote": cleaned[:150],
+                                "confidence": 0.88,
+                            }
+                        )
+                        if len(key_points) >= 6:
+                            break
+                if len(key_points) >= 6:
+                    break
+            return {
+                "title": {"value": title_quote, "page": first_page_num, "quote": title_quote, "confidence": 0.90},
+                "summary": {
+                    "value": first_page_text[:300],
+                    "page": first_page_num,
+                    "quote": first_page_text[:150],
+                    "confidence": 0.90,
+                },
+                "key_points": key_points,
+            }
+
         return {
-            "title": {"value": title_quote, "page": 1, "quote": title_quote, "confidence": 0.90},
+            "title": {"value": title_quote, "page": first_page_num, "quote": title_quote, "confidence": 0.90},
             "abstract": {
                 "value": first_page_text[:300],
-                "page": 1,
+                "page": first_page_num,
                 "quote": first_page_text[:150],
                 "confidence": 0.92,
             },
@@ -506,8 +553,8 @@ class SchemaExtractor:
             )
         else:
             extra_guidance = (
-                "Required top-level keys: title, abstract, key_points (array of {value, page, quote}). "
-                "Do NOT use resume or research-paper keys."
+                "Required top-level keys: title, summary, key_points (array of {value, page, quote} covering main headings, bullets, or captions). "
+                "Do NOT leave fields null when text is present; do NOT use resume or research-paper keys."
             )
 
         sys_prompt = f"""You are a precise data extraction engine.
