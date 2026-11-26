@@ -14,7 +14,7 @@ if str(backend_dir) not in sys.path:
     sys.path.insert(0, str(backend_dir))
 
 import main
-from config import get_settings
+import config
 import database
 from models_db import Base
 
@@ -26,10 +26,12 @@ def clean_environment(tmp_path, monkeypatch):
     otherwise isolated SQLite) and upload directory for each test.
     """
     test_upload = tmp_path / "uploads"
+    test_data = tmp_path / "data"
     test_upload.mkdir(parents=True, exist_ok=True)
+    test_data.mkdir(parents=True, exist_ok=True)
 
-    settings = get_settings()
-    monkeypatch.setattr(settings, "UPLOAD_DIR", test_upload)
+    monkeypatch.setenv("UPLOAD_DIR", str(test_upload))
+    monkeypatch.setenv("DATA_DIR", str(test_data))
 
     pg_test_url = os.environ.get("TEST_DATABASE_URL")
     if not pg_test_url:
@@ -63,13 +65,16 @@ def clean_environment(tmp_path, monkeypatch):
                 f"Failing test execution immediately."
             ) from e
 
-        monkeypatch.setattr(settings, "DATABASE_URL", pg_test_url)
+        monkeypatch.setenv("DATABASE_URL", pg_test_url)
     elif pg_test_url and pg_test_url.startswith("postgres"):
-        monkeypatch.setattr(settings, "DATABASE_URL", pg_test_url)
+        monkeypatch.setenv("DATABASE_URL", pg_test_url)
     else:
         test_db = str(tmp_path / "test_veridocs.db")
-        monkeypatch.setattr(settings, "DATABASE_PATH", test_db)
-        monkeypatch.setattr(settings, "DATABASE_URL", f"sqlite:///{test_db}")
+        monkeypatch.setenv("DATABASE_URL", f"sqlite:///{test_db}")
+
+    settings = config.reload_settings()
+    monkeypatch.setattr(settings, "UPLOAD_DIR", test_upload)
+    monkeypatch.setattr(settings, "DATA_DIR", test_data)
 
     database.reset_engine()
     database.init_db()

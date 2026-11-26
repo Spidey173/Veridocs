@@ -16,6 +16,19 @@ def test_root_endpoint(test_client: TestClient):
     assert data["status"] == "online"
 
 
+def test_app_lifespan_startup_smoke():
+    """Verify FastAPI lifespan initializes DB, seeds demo session, and responds healthy."""
+    import main
+
+    with TestClient(main.app) as client:
+        health = client.get("/api/health")
+        assert health.status_code == 200
+        assert health.json()["status"] == "healthy"
+        demo = client.get("/api/sessions/demo-session")
+        assert demo.status_code == 200
+        assert demo.json()["chunk_count"] >= 1
+
+
 def test_health_check(test_client: TestClient):
     """Verify health check endpoint returns valid system status."""
     res = test_client.get("/api/health")
