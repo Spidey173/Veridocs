@@ -86,7 +86,7 @@ interface AppState {
   setDocumentTables: (documentId: string, tables: ExtractedTable[]) => void;
   setDocumentEntities: (documentId: string, entities: EntityItem[]) => void;
   setDocumentExtraction: (documentId: string, extraction: ExtractionResult) => void;
-  updateExtractionUserEdit: (documentId: string, fieldName: string, value: any) => void;
+  updateExtractionUserEdit: (documentId: string, fieldName: string, value: unknown) => void;
   setDocumentVision: (documentId: string, vision: VisionResult) => void;
   setDocumentFlags: (documentId: string, flags: DocumentFlagsResult) => void;
   setDocumentGraph: (documentId: string, graph: GraphResult) => void;

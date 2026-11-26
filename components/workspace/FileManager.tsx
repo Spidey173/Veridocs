@@ -183,10 +183,10 @@ export default function FileManager() {
               unsubscribe();
             }
           });
-        } catch (uploadErr: any) {
+        } catch (uploadErr: unknown) {
           updateFile(f.name, {
             status: "failed",
-            error: uploadErr.message || "Upload failed",
+            error: uploadErr instanceof Error ? uploadErr.message : "Upload failed",
           });
         }
       }
@@ -217,8 +217,8 @@ export default function FileManager() {
           unsubscribe();
         }
       });
-    } catch (err: any) {
-      updateFile(file.name, { status: "failed", error: err.message });
+    } catch (err: unknown) {
+      updateFile(file.name, { status: "failed", error: err instanceof Error ? err.message : "Retry failed" });
     }
   };
 

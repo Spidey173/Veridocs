@@ -58,14 +58,14 @@ export interface EntityItem {
   chunk_id?: string;
   label: string;
   text: string;
-  normalized?: any;
+  normalized?: unknown;
   start_offset?: number;
   end_offset?: number;
   score: number;
 }
 
 export interface FieldEvidenceItem {
-  value: any;
+  value: unknown;
   page: number;
   quote: string;
   confidence: number;
@@ -73,13 +73,25 @@ export interface FieldEvidenceItem {
   math_mismatch?: boolean;
 }
 
+export interface ExtractionListItem {
+  description?: string;
+  value?: unknown;
+  amount?: number | string;
+  date?: string;
+  quote?: string;
+  verified?: boolean;
+  page?: number;
+}
+
+export type ExtractionFieldValue = FieldEvidenceItem | ExtractionListItem[];
+
 export interface ExtractionResult {
   document_id: string;
   filename?: string;
   schema_type: string;
-  fields: Record<string, any>;
+  fields: Record<string, ExtractionFieldValue>;
   verified_ratio: number;
-  user_edits?: Record<string, any>;
+  user_edits?: Record<string, unknown>;
 }
 
 export interface VisionFigure {
@@ -309,7 +321,7 @@ export async function uploadDocumentAsync(
 export function subscribeDocumentStatus(
   documentId: string,
   onEvent: (status: DocumentStatus) => void,
-  onError?: (err: any) => void
+  onError?: (err: Event) => void
 ): () => void {
   const base = getApiBase();
   const url = `${base}/documents/${documentId}/events`;
@@ -532,7 +544,7 @@ export async function fetchDocumentExtraction(documentId: string): Promise<Extra
  */
 export async function updateDocumentExtraction(
   documentId: string,
-  userEdits: Record<string, any>
+  userEdits: Record<string, unknown>
 ): Promise<ExtractionResult | null> {
   const base = getApiBase();
   const res = await fetch(`${base}/documents/${documentId}/extraction`, {
@@ -704,7 +716,7 @@ export interface GraphNodeData {
   name: string;
   canonical_name: string;
   aliases: string[];
-  properties: Record<string, any>;
+  properties: Record<string, unknown>;
   document_ids: string[];
   created_at?: number;
 }
@@ -718,7 +730,7 @@ export interface GraphEdgeData {
   page_number?: number;
   quote?: string;
   verified: boolean;
-  properties: Record<string, any>;
+  properties: Record<string, unknown>;
   created_at?: number;
 }
 

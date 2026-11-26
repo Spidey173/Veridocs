@@ -88,7 +88,7 @@ export default function FieldsViewer({ documentId, extraction, currentDocType }:
     URL.revokeObjectURL(url);
   };
 
-  const handleStartEdit = (key: string, currentVal: any) => {
+  const handleStartEdit = (key: string, currentVal: unknown) => {
     setEditingField(key);
     setEditValue(typeof currentVal === "object" ? JSON.stringify(currentVal) : String(currentVal ?? ""));
   };
@@ -177,7 +177,7 @@ export default function FieldsViewer({ documentId, extraction, currentDocType }:
 
       {/* Field Cards */}
       <div className="space-y-2.5">
-        {Object.entries(fields).map(([fieldName, fieldData]: [string, any]) => {
+        {Object.entries(fields).map(([fieldName, fieldData]) => {
           if (!fieldData || typeof fieldData !== "object") return null;
 
           // If line items array, render specially
@@ -192,7 +192,7 @@ export default function FieldsViewer({ documentId, extraction, currentDocType }:
                     <div key={idx} className="text-xs text-muted-foreground space-y-0.5">
                       <div className="flex justify-between gap-2">
                         <span className="text-foreground/90 font-medium">
-                          {item.description || item.value || JSON.stringify(item)}
+                          {String(item.description || item.value || JSON.stringify(item))}
                         </span>
                         {item.amount !== undefined && (
                           <span className="font-mono text-foreground shrink-0">${item.amount}</span>

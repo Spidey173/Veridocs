@@ -3,7 +3,7 @@ target-version = "py311"
 line-length = 120
 
 [tool.ruff.lint]
-select = ["F401", "F841", "ERA001"]
+select = ["F", "E7", "E9", "B023", "B033", "B904", "PIE790", "RET505", "RET508", "ERA001"]
 
 [tool.mypy]
 python_version = "3.11"

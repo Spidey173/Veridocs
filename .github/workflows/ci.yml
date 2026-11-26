@@ -2,7 +2,7 @@ name: CI Pipeline
 
 on:
   push:
-    branches: [main, cleanup-and-perf]
+    branches: [main, cleanup]
   pull_request:
     branches: [main]
 

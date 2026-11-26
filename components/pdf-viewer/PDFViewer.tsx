@@ -10,16 +10,18 @@ import {
   FileText,
   Loader2,
 } from "lucide-react";
+import type * as PdfJsTypes from "pdfjs-dist";
 import { useAppStore } from "@/lib/store";
 import { fetchPdfBlobUrl, fetchDocumentTextPages, type TextViewerPage } from "@/lib/api";
 
-type PDFDocumentProxy = any;
-type PDFPageProxy = any;
+type PDFDocumentProxy = PdfJsTypes.PDFDocumentProxy & { destroy?: () => Promise<void> };
+type PDFPageProxy = PdfJsTypes.PDFPageProxy;
+type PdfJsModule = typeof import("pdfjs-dist");
 
 export default function PDFViewer() {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const renderTaskRef = useRef<any>(null);
+  const renderTaskRef = useRef<PdfJsTypes.RenderTask | null>(null);
   const renderSeqRef = useRef(0);
 
   const {
@@ -35,7 +37,7 @@ export default function PDFViewer() {
     highlightCitation,
   } = useAppStore();
 
-  const [pdfLib, setPdfLib] = useState<any>(null);
+  const [pdfLib, setPdfLib] = useState<PdfJsModule | null>(null);
   const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null);
   const [textPages, setTextPages] = useState<TextViewerPage[] | null>(null);
   const [isLoadingDoc, setIsLoadingDoc] = useState(false);
@@ -78,6 +80,8 @@ export default function PDFViewer() {
     setErrorMsg(null);
     setTextPages(null);
 
+    const activePdfLib = pdfLib;
+
     async function loadDocument() {
       const isNativePdf = /\.pdf$/i.test(activeDocumentName || "");
       const isTextOnly = /\.txt$/i.test(activeDocumentName || "");
@@ -97,7 +101,7 @@ export default function PDFViewer() {
 
         if (localUrl) {
           try {
-            doc = await pdfLib.getDocument({ url: localUrl }).promise;
+            doc = await activePdfLib.getDocument({ url: localUrl }).promise;
           } catch {
             // Blob URL may have expired or been revoked; fall back to backend endpoint
             doc = null;
@@ -107,7 +111,7 @@ export default function PDFViewer() {
         if (!doc) {
           const fetchedUrl = await fetchPdfBlobUrl(sessionId!, activeDocumentName!);
           blobUrlToRevoke = fetchedUrl;
-          doc = await pdfLib.getDocument({ url: fetchedUrl }).promise;
+          doc = await activePdfLib.getDocument({ url: fetchedUrl }).promise;
         }
 
         if (!isMounted) {
@@ -199,6 +203,7 @@ export default function PDFViewer() {
         canvas.style.height = `${Math.floor(cssViewport.height)}px`;
 
         const renderContext = {
+          canvas: canvasRef.current,
           canvasContext: context,
           viewport: pixelViewport,
         };
@@ -206,8 +211,9 @@ export default function PDFViewer() {
         const renderTask = page.render(renderContext);
         renderTaskRef.current = renderTask;
         await renderTask.promise;
-      } catch (err: any) {
-        if (err?.name !== "RenderingCancelledException") {
+      } catch (err: unknown) {
+        const errName = err && typeof err === "object" && "name" in err ? (err as { name?: string }).name : undefined;
+        if (errName !== "RenderingCancelledException") {
           console.error("Canvas render error:", err);
         }
       } finally {

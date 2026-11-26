@@ -2,10 +2,21 @@
 
 import { useState } from "react";
 import { useAppStore } from "@/lib/store";
-import { Tag, ExternalLink, Filter, DollarSign, Calendar, Building, User, FileText, Scale } from "lucide-react";
+import {
+  Tag,
+  ExternalLink,
+  Filter,
+  DollarSign,
+  Calendar,
+  Building,
+  User,
+  FileText,
+  Scale,
+  type LucideIcon,
+} from "lucide-react";
 import type { EntityItem } from "@/lib/api";
 
-const LABEL_ICONS: Record<string, any> = {
+const LABEL_ICONS: Record<string, LucideIcon> = {
   money: DollarSign,
   date: Calendar,
   organization: Building,
@@ -79,9 +90,15 @@ export default function EntitiesViewer({ entities }: { entities: EntityItem[] })
       <div className="space-y-2">
         {filtered.map((ent, idx) => {
           const Icon = LABEL_ICONS[ent.label.toLowerCase()] || Tag;
-          const normStr = typeof ent.normalized === "object" && ent.normalized !== null
-            ? (ent.normalized.amount !== undefined ? `${ent.normalized.currency} ${ent.normalized.amount}` : JSON.stringify(ent.normalized))
-            : (ent.normalized || "");
+          const normObj =
+            typeof ent.normalized === "object" && ent.normalized !== null
+              ? (ent.normalized as { amount?: number | string; currency?: string })
+              : null;
+          const normStr = normObj
+            ? normObj.amount !== undefined
+              ? `${normObj.currency ?? ""} ${normObj.amount}`.trim()
+              : JSON.stringify(normObj)
+            : String(ent.normalized ?? "");
 
           return (
             <div

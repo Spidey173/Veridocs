@@ -272,8 +272,8 @@ class PyMuPDFBackend(ParserBackend):
                     for b in raw_dict.get("blocks", []):
                         if b.get("type", 0) != 0:
                             continue
-                        for l in b.get("lines", []):
-                            spans = l.get("spans", [])
+                        for line_obj in b.get("lines", []):
+                            spans = line_obj.get("spans", [])
                             line_text = "".join(s.get("text", "") for s in spans).strip()
                             if not line_text:
                                 continue

@@ -67,8 +67,8 @@ export default function GraphViewer({ documentId }: { documentId: string }) {
       setCrossGraph(res);
       setSelectedNode(null);
       setSelectedEdge(null);
-    } catch (err: any) {
-      setError(err.message || "Cross-document search failed");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Cross-document search failed");
     } finally {
       setLoading(false);
     }
@@ -81,7 +81,7 @@ export default function GraphViewer({ documentId }: { documentId: string }) {
     setSelectedEdge(null);
   };
 
-  const nodes = activeGraph?.nodes || [];
+  const nodes = useMemo(() => activeGraph?.nodes || [], [activeGraph]);
   const edges = activeGraph?.edges || [];
 
   // Compute 2D node layout positions around center canvas

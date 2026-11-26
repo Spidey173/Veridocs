@@ -56,8 +56,8 @@ export default function CompareViewer() {
       } else {
         setError("Comparison timed out. Please try again.");
       }
-    } catch (err: any) {
-      setError(err.message || "Failed to initiate comparison.");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to initiate comparison.");
     } finally {
       setLoading(false);
     }
@@ -76,8 +76,9 @@ export default function CompareViewer() {
       URL.revokeObjectURL(url);
       setExportNotice("Exported Markdown successfully!");
       setTimeout(() => setExportNotice(null), 3000);
-    } catch (err: any) {
-      setError("Failed to export comparison markdown: " + err.message);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setError("Failed to export comparison markdown: " + msg);
     }
   };
 

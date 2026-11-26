@@ -62,7 +62,9 @@ def generate_suggested_questions(document_name: str, chunks: List[dict]) -> List
                 )
                 raw = response.choices[0].message.content or ""
                 lines = [
-                    l.strip().lstrip("0123456789.-*•) ") for l in raw.strip().split("\n") if l.strip() and "?" in l
+                    line.strip().lstrip("0123456789.-*•) ")
+                    for line in raw.strip().split("\n")
+                    if line.strip() and "?" in line
                 ]
                 if len(lines) >= 3:
                     return lines[:3]

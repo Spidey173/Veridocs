@@ -1,4 +1,10 @@
-.PHONY: lint format test build clean
+.PHONY: dev run lint format test eval build clean
+
+dev:
+	npm run dev
+
+run:
+	npm run start
 
 lint:
 	ruff check backend scripts evals
@@ -13,6 +19,9 @@ format:
 test:
 	.venv/bin/python -m pytest backend/tests/ -v
 	npm run test:frontend
+
+eval:
+	PYTHONPATH=backend .venv/bin/python evals/ingestion_eval.py
 
 build:
 	npm run build

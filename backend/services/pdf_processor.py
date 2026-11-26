@@ -204,7 +204,7 @@ def chunk_text(
         if not text:
             continue
 
-        lines = [l.strip() for l in text.split("\n") if l.strip()]
+        lines = [line.strip() for line in text.split("\n") if line.strip()]
         current_lines: List[str] = []
         curr_len = 0
         curr_section: Optional[str] = fallback_tracker.current_path
