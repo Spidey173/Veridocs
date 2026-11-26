@@ -7,13 +7,13 @@ import io
 from docx import Document as DocxDocument
 from fastapi.testclient import TestClient
 
-from ingestion.router import parse_document
-from pdf_processor import chunk_text
-from vector_store import VectorStore
-from verification import extract_citations_from_answer, verify_claim_against_chunks
-from models_db import Chunk
-import database
-from config import get_model_registry
+from services.ingestion.router import parse_document
+from services.pdf_processor import chunk_text
+from services.vector_store import VectorStore
+from services.verification import extract_citations_from_answer, verify_claim_against_chunks
+from models.orm import Chunk
+from core import database
+from core.config import get_model_registry
 
 
 def test_section_path_stored_and_returned_in_retrieval(tmp_path):
@@ -100,7 +100,7 @@ def test_query_endpoint_returns_section_path(test_client: TestClient, monkeypatc
     sid = upload_res.json()["session_id"]
 
     # Mock LLMService.is_configured and generate_answer to avoid external network
-    from llm_service import LLMService
+    from services.llm_service import LLMService
 
     monkeypatch.setattr(LLMService, "is_configured", lambda self: True)
     monkeypatch.setattr(

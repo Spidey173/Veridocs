@@ -11,10 +11,10 @@ from fastapi.testclient import TestClient
 
 from .conftest import wait_for_status
 
-from extraction.schemas import InvoiceExtraction, ContractExtraction
-from extraction.extractor import SchemaExtractor
-from models_db import QueryLog
-import database
+from services.extraction.schemas import InvoiceExtraction, ContractExtraction
+from services.extraction.extractor import SchemaExtractor
+from models.orm import QueryLog
+from core import database
 
 
 def test_schema_polish_invoice_customer_and_contract_deadlines(monkeypatch):
@@ -136,7 +136,7 @@ def test_cross_document_search_and_analytics(test_client: TestClient, monkeypatc
     assert first_match["section_path"] is not None
 
     # 2. Query endpoint writes to query_log
-    from llm_service import LLMService
+    from services.llm_service import LLMService
 
     monkeypatch.setattr(LLMService, "is_configured", lambda self: True)
     monkeypatch.setattr(

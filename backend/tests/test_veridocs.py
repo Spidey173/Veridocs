@@ -4,8 +4,8 @@ Tests document upload, chunking, Fastembed vector retrieval, citation checking, 
 """
 
 from fastapi.testclient import TestClient
-from vector_store import VectorStore
-from verification import check_citations, extract_citations_from_answer
+from services.vector_store import VectorStore
+from services.verification import check_citations, extract_citations_from_answer
 
 
 def test_root_endpoint(test_client: TestClient):
@@ -197,8 +197,8 @@ def test_granular_passage_chunking(test_client: TestClient, sample_pdf_bytes: by
 
 def test_rate_limiting_and_byok_bypass(test_client: TestClient, sample_txt_bytes: bytes):
     """Verify rate limiter blocks excess requests and custom key header bypasses limit."""
-    from rate_limiter import _limiter
-    from config import get_settings
+    from core.rate_limiter import _limiter
+    from core.config import get_settings
 
     _limiter.reset()
     settings = get_settings()
@@ -242,7 +242,7 @@ def test_upload_file_size_limit(test_client: TestClient):
 
 def test_health_check_llm_status_reporting(test_client: TestClient, monkeypatch):
     """Verify health endpoint dynamically reflects LLM configuration status."""
-    import config
+    from core import config
 
     # 1. When no LLM credentials are set
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
@@ -272,7 +272,7 @@ def test_health_check_llm_status_reporting(test_client: TestClient, monkeypatch)
 
 def test_system_notice_not_scored_by_citation_check(test_client: TestClient, sample_txt_bytes: bytes, monkeypatch):
     """Verify system notices (e.g. No LLM configured) do not emit citations or citation_check."""
-    import config
+    from core import config
 
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("LLM_API_KEY", raising=False)
@@ -315,7 +315,7 @@ def test_dynamic_suggested_questions(test_client: TestClient, sample_txt_bytes: 
 
 def test_sentence_splitter_and_abbreviations():
     """Verify sentence splitter does not break on '1.', '2.', 'e.g.', 'i.e.', 'vs.', 'p.'."""
-    from verification import split_sentences_safely
+    from services.verification import split_sentences_safely
 
     text = (
         "Based on the document, here are the key details:\n"
@@ -334,7 +334,7 @@ def test_sentence_splitter_and_abbreviations():
 
 def test_factual_claim_filter():
     """Verify is_factual_claim ignores intro/meta lines and accepts real claims."""
-    from verification import is_factual_claim
+    from services.verification import is_factual_claim
 
     assert not is_factual_claim("Based on the uploaded document:")
     assert not is_factual_claim("Here are the key points found in the document:")
@@ -347,7 +347,7 @@ def test_factual_claim_filter():
 
 def test_small_talk_detection(test_client: TestClient, sample_txt_bytes: bytes):
     """Verify small talk skips retrieval and replies instantly without citations."""
-    from routers.query import detect_small_talk
+    from api.query import detect_small_talk
 
     assert detect_small_talk("ok thanks") is not None
     assert detect_small_talk("hi") is not None
@@ -370,8 +370,8 @@ def test_small_talk_detection(test_client: TestClient, sample_txt_bytes: bytes):
 def test_query_rewrite_and_broad_routing():
     """Follow-up queries with history rewrite via LLM, and broad queries are detected."""
     from types import SimpleNamespace
-    from routers.query import rewrite_query_for_retrieval, is_broad_question
-    from llm_service import LLMService
+    from api.query import rewrite_query_for_retrieval, is_broad_question
+    from services.llm_service import LLMService
 
     class FakeCompletions:
         def create(self, **kwargs):
@@ -403,7 +403,7 @@ def test_query_rewrite_and_broad_routing():
 
 def test_not_found_in_document_behavior(test_client: TestClient, sample_txt_bytes: bytes, monkeypatch):
     """Out-of-scope answers returning 'I couldn't find this in the document.' omit citations and verification."""
-    from llm_service import LLMService
+    from services.llm_service import LLMService
 
     files = [("files", ("contract.txt", sample_txt_bytes, "text/plain"))]
     sid = test_client.post("/api/upload", files=files).json()["session_id"]
@@ -428,7 +428,7 @@ def test_not_found_in_document_behavior(test_client: TestClient, sample_txt_byte
 
 def test_nli_range_and_derived_arithmetic_not_contradicted():
     """Derived differences (145ms - 8ms = 137ms) and range points (97.5% in 95.0-98.99%) do not trigger contradiction."""
-    from verification import check_citations
+    from services.verification import check_citations
 
     chunks = [
         {

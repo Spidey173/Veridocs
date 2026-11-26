@@ -17,8 +17,8 @@ import numpy as np
 ROOT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT_DIR / "backend"))
 
-from config import get_model_registry
-from vector_store import get_query_embedding, compute_rrf
+from core.config import get_model_registry
+from services.vector_store import get_query_embedding, compute_rrf
 
 
 # 20 Diverse Corpus Documents (Text, Tables, Figures, Invoices, Contracts)

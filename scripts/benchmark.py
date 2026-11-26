@@ -132,9 +132,9 @@ def _setup_isolated_env(tmp_dir: Path) -> None:
     os.environ["LLM_BASE_URL"] = ""
     os.environ["OPENAI_API_KEY"] = ""
 
-    from config import get_settings
-    import database
-    from rate_limiter import _limiter
+    from core.config import get_settings
+    from core import database
+    from core.rate_limiter import _limiter
 
     settings = get_settings()
     upload_dir = tmp_dir / "uploads"
@@ -234,7 +234,7 @@ def _bench_streaming_query(client: Any, session_id: str) -> Dict[str, Any]:
 
 
 def _bench_verification(iterations: int = 50) -> Dict[str, Any]:
-    from verification import check_citations
+    from services.verification import check_citations
 
     chunks = [
         {
@@ -298,8 +298,8 @@ def _bench_summary_and_report(client: Any, doc_id: str) -> Dict[str, Any]:
 
 
 def _bench_sessions_and_analytics(client: Any) -> Dict[str, Any]:
-    import database
-    from models_db import Flag
+    from core import database
+    from models.orm import Flag
 
     emb = np.ones((8, 384), dtype=np.float32)
     for idx in range(25):

@@ -4,13 +4,13 @@ Unit tests for Vision classification, Entity extraction, and Schema extraction.
 
 from unittest.mock import MagicMock
 from fastapi.testclient import TestClient
-from vision.classifier import classify_page_heuristics
-from vision.base import PageVisionOutput, FigureInfo
-from vision.service import VisionService, OpenAIVisionBackend
-from classification.classifier import classify_document_heuristics
-from entities.extractor import EntityExtractor
-from extraction.extractor import verify_quote_in_page_text, run_invoice_math_checks
-import database
+from services.vision.classifier import classify_page_heuristics
+from services.vision.base import PageVisionOutput, FigureInfo
+from services.vision.service import VisionService, OpenAIVisionBackend
+from services.classification.classifier import classify_document_heuristics
+from services.entities.extractor import EntityExtractor
+from services.extraction.extractor import verify_quote_in_page_text, run_invoice_math_checks
+from core import database
 
 
 def test_classify_page_heuristics():

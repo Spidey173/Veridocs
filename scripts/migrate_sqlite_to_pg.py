@@ -22,9 +22,9 @@ backend_dir = repo_root / "backend"
 if str(backend_dir) not in sys.path:
     sys.path.insert(0, str(backend_dir))
 
-from config import get_settings
-from database import init_db, get_db
-from models_db import SessionModel, Chunk
+from core.config import get_settings
+from core.database import init_db, get_db
+from models.orm import SessionModel, Chunk
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("migrate_sqlite_to_pg")
@@ -41,7 +41,7 @@ def migrate(sqlite_path: Path, pg_url: str):
 
     # Ensure PostgreSQL tables and pgvector extension are created
     os.environ["DATABASE_URL"] = pg_url
-    from database import reset_engine
+    from core.database import reset_engine
 
     reset_engine()
     init_db()

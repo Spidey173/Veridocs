@@ -52,8 +52,7 @@ COPY --from=builder /root/.cache /root/.cache
 COPY public/ /app/public/
 COPY backend/ /app/backend/
 
-# Mirror backend modules at /app root for direct entrypoint execution
-RUN cp -r /app/backend/* /app/ && mkdir -p /app/data /app/uploads
+RUN mkdir -p /app/data /app/uploads
 
 EXPOSE 8000
 

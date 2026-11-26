@@ -21,11 +21,11 @@ from pathlib import Path
 ROOT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT_DIR / "backend"))
 
-from config import get_settings
-from ingestion.router import parse_document, validate_and_detect_file_type
-from classification.classifier import classify_document
-from entities.extractor import EntityExtractor
-from extraction.extractor import SchemaExtractor, run_invoice_math_checks
+from core.config import get_settings
+from services.ingestion.router import parse_document, validate_and_detect_file_type
+from services.classification.classifier import classify_document
+from services.entities.extractor import EntityExtractor
+from services.extraction.extractor import SchemaExtractor, run_invoice_math_checks
 
 
 def run_pipeline_on_real_docs():

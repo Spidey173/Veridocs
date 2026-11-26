@@ -8,11 +8,11 @@ Unit tests for Contract Comparison and Clause Segmentation:
 """
 
 import pytest
-from models_db import Document, Page
-import database
-from comparison.clause_segmenter import ClauseSegmenter
-from comparison.aligner import ClauseAligner
-from comparison.service import ComparisonService, summarize_clause_change_llm, export_comparison_to_markdown
+from models.orm import Document, Page
+from core import database
+from services.comparison.clause_segmenter import ClauseSegmenter
+from services.comparison.aligner import ClauseAligner
+from services.comparison.service import ComparisonService, summarize_clause_change_llm, export_comparison_to_markdown
 
 
 @pytest.fixture

@@ -6,9 +6,9 @@ Unit tests for anomaly flags, knowledge graph, and graph-aware QA:
 4. Graph-aware QA routing and retrieval strategy logging
 """
 
-import database
-from models_db import Document, Page, Extraction
-from flags.rules import (
+from core import database
+from models.orm import Document, Page, Extraction
+from services.flags.rules import (
     check_invoice_math_mismatch,
     check_duplicate_invoice,
     check_pdf_metadata_anomaly,
@@ -16,10 +16,10 @@ from flags.rules import (
     check_cross_document_mismatch,
     check_round_number_and_threshold,
 )
-from flags.checker import FlagCheckerService
-from graph.resolution import strip_legal_suffixes, EntityResolver
-from graph.builder import KnowledgeGraphBuilder
-from graph.router import is_relationship_query, GraphQARouter
+from services.flags.checker import FlagCheckerService
+from services.graph.resolution import strip_legal_suffixes, EntityResolver
+from services.graph.builder import KnowledgeGraphBuilder
+from services.graph.router import is_relationship_query, GraphQARouter
 
 
 # --- Anomaly Flags Tests ---

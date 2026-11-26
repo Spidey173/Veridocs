@@ -16,9 +16,9 @@ from typing import Dict, Any, List
 ROOT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT_DIR / "backend"))
 
-from classification.classifier import classify_document_heuristics
-from entities.extractor import EntityExtractor
-from extraction.extractor import verify_quote_in_page_text, run_invoice_math_checks
+from services.classification.classifier import classify_document_heuristics
+from services.entities.extractor import EntityExtractor
+from services.extraction.extractor import verify_quote_in_page_text, run_invoice_math_checks
 
 
 # 10 Labeled Evaluation Documents

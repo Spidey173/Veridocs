@@ -16,9 +16,9 @@ if str(backend_dir) not in sys.path:
     sys.path.insert(0, str(backend_dir))
 
 import main
-import config
-import database
-from models_db import Base
+from core import config
+from core import database
+from models.orm import Base
 
 
 @pytest.fixture(autouse=True)
@@ -81,7 +81,7 @@ def clean_environment(tmp_path, monkeypatch):
     database.reset_engine()
     database.init_db()
 
-    from rate_limiter import _limiter
+    from core.rate_limiter import _limiter
 
     _limiter.reset()
 

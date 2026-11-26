@@ -6,9 +6,9 @@ Unit tests for verifier behavior, entity extraction labeling, and DB safeguards:
 """
 
 import pytest
-from verification import run_heuristic_nli_screen, check_nli_entailment
-from entities.extractor import EntityExtractor
-from config import get_settings
+from services.verification import run_heuristic_nli_screen, check_nli_entailment
+from services.entities.extractor import EntityExtractor
+from core.config import get_settings
 
 
 def test_heuristic_nli_screen_contradiction_detection():

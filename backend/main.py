@@ -18,10 +18,10 @@ _backend_dir = str(Path(__file__).resolve().parent)
 if _backend_dir not in sys.path:
     sys.path.insert(0, _backend_dir)
 
-from config import get_settings, get_model_registry
-import database
-from pdf_processor import extract_text_from_file, chunk_text
-from routers import documents, query, system, comparisons, graph, analytics
+from core.config import get_settings, get_model_registry
+from core import database
+from services.pdf_processor import extract_text_from_file, chunk_text
+from api import documents, query, system, comparisons, graph, analytics
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("veridocs")

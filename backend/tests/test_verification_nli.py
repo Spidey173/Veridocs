@@ -2,7 +2,7 @@
 Unit tests for two-stage verification and NLI entailment logic in Veridocs.
 """
 
-from verification import (
+from services.verification import (
     check_nli_entailment,
     verify_claim_against_chunks,
     check_citations,

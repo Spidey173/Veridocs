@@ -9,8 +9,8 @@ import pytest
 from docx import Document as DocxDocument
 from fastapi.testclient import TestClient
 
-from ingestion.router import validate_and_detect_file_type, parse_document
-from ingestion import docx_backend
+from services.ingestion.router import validate_and_detect_file_type, parse_document
+from services.ingestion import docx_backend
 from .conftest import wait_for_status
 
 
@@ -51,7 +51,7 @@ def test_docx_magic_bytes_validation(tmp_path):
 
 def test_doc_rejection_without_libreoffice(tmp_path, monkeypatch):
     monkeypatch.setattr(docx_backend, "find_libreoffice_bin", lambda: None)
-    monkeypatch.setattr("ingestion.router.find_libreoffice_bin", lambda: None)
+    monkeypatch.setattr("services.ingestion.router.find_libreoffice_bin", lambda: None)
 
     legacy_doc = tmp_path / "legacy.doc"
     legacy_doc.write_bytes(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 512)
@@ -112,7 +112,7 @@ def test_docx_pipeline_and_text_viewer_fallback(test_client: TestClient, tmp_pat
 
 
 def test_doc_upload_rejected_cleanly_when_no_libreoffice(test_client: TestClient, monkeypatch):
-    monkeypatch.setattr("routers.documents.find_libreoffice_bin", lambda: None)
+    monkeypatch.setattr("api.documents.find_libreoffice_bin", lambda: None)
     files = {"file": ("old_contract.doc", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 64, "application/msword")}
     res = test_client.post("/documents/upload", files=files)
     assert res.status_code == 400

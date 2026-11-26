@@ -16,8 +16,8 @@ backend_dir = repo_root / "backend"
 if str(backend_dir) not in sys.path:
     sys.path.insert(0, str(backend_dir))
 
-from ingestion.router import parse_document
-from ingestion.base import ParsedDocument
+from services.ingestion.router import parse_document
+from services.ingestion.base import ParsedDocument
 
 FIXTURES_DIR = repo_root / "tests" / "fixtures"
 EVALS_DIR = repo_root / "evals"

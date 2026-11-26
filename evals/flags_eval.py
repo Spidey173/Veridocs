@@ -17,7 +17,7 @@ from typing import Dict, Any, List
 ROOT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT_DIR / "backend"))
 
-from flags.rules import (
+from services.flags.rules import (
     check_invoice_math_mismatch,
     check_pdf_metadata_anomaly,
     check_date_inconsistency,

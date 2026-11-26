@@ -15,7 +15,7 @@ from typing import Dict, Any, List
 ROOT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT_DIR / "backend"))
 
-from verification import check_nli_entailment
+from services.verification import check_nli_entailment
 
 
 # 60 Labeled Claim / Source Pairs (20 Supported, 20 Contradicted, 20 Unsupported)

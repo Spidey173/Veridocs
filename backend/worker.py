@@ -15,9 +15,9 @@ backend_dir = Path(__file__).resolve().parent
 if str(backend_dir) not in sys.path:
     sys.path.insert(0, str(backend_dir))
 
-from config import get_settings
-from queue_service import get_redis_client
-import database
+from core.config import get_settings
+from core.queue_service import get_redis_client
+from core import database
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] [Worker] %(message)s")
 logger = logging.getLogger("veridocs-worker")

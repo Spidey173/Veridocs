@@ -12,10 +12,10 @@ import pytest
 from pathlib import Path
 from fastapi.testclient import TestClient
 
-from ingestion.router import validate_and_detect_file_type, parse_document, convert_image_to_pdf
-from vector_store import VectorStore
-import database
-from tasks import process_document_pipeline
+from services.ingestion.router import validate_and_detect_file_type, parse_document, convert_image_to_pdf
+from services.vector_store import VectorStore
+from core import database
+from services.tasks import process_document_pipeline
 
 FIXTURES_DIR = Path(__file__).resolve().parent.parent.parent / "tests" / "fixtures"
 

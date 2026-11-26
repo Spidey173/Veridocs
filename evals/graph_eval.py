@@ -20,7 +20,7 @@ from typing import Dict, Any, List
 ROOT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT_DIR / "backend"))
 
-from graph.resolution import EntityResolver
+from services.graph.resolution import EntityResolver
 
 
 GRAPH_CONTRACTS = [

@@ -20,9 +20,9 @@ from typing import Dict, Any, List
 ROOT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT_DIR / "backend"))
 
-from comparison.clause_segmenter import ClauseSegmenter
-from comparison.aligner import ClauseAligner
-from comparison.service import summarize_clause_change_llm
+from services.comparison.clause_segmenter import ClauseSegmenter
+from services.comparison.aligner import ClauseAligner
+from services.comparison.service import summarize_clause_change_llm
 
 
 CONTRACT_PAIRS = [
