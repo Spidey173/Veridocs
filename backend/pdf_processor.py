@@ -35,22 +35,7 @@ def extract_text_from_file(file_input: Union[bytes, str, Path], filename: Option
 
     try:
         parsed: ParsedDocument = parse_document(temp_path, filename=fname)
-        pages_out = []
-        for p in parsed.pages:
-            pages_out.append(
-                {
-                    "page": p.number,
-                    "page_number": p.number,
-                    "text": p.text,
-                    "blocks": p.blocks,
-                    "tables": [t.model_dump() for t in p.tables],
-                    "extraction_method": p.extraction_method,
-                    "ocr_confidence": p.ocr_confidence,
-                    "has_figures": p.has_figures,
-                    "has_tables": p.has_tables,
-                }
-            )
-        return pages_out
+        return parsed.to_page_dicts()
     finally:
         if should_clean and temp_path.exists():
             temp_path.unlink(missing_ok=True)

@@ -5,12 +5,11 @@ table inspections, raw/converted PDF serving, summaries, and report exports.
 """
 
 import uuid
-import json
 import logging
 from pathlib import Path
 from typing import List, Optional, Dict, Any
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Request, Body, Query
-from fastapi.responses import FileResponse, StreamingResponse, Response
+from fastapi.responses import FileResponse, Response
 
 from config import get_settings, get_model_registry
 from models import (
@@ -25,6 +24,7 @@ from pdf_processor import extract_text_from_file, chunk_text, save_upload_file_s
 from ingestion.docx_backend import find_libreoffice_bin
 from rate_limiter import check_rate_limit
 from queue_service import enqueue_task, subscribe_status_events
+from sse import format_sse, sse_response
 from tasks import process_document_pipeline, process_summary_task
 
 logger = logging.getLogger(__name__)
@@ -192,20 +192,12 @@ async def stream_document_events(document_id: str):
 
     def event_stream():
         for event in subscribe_status_events(document_id):
-            yield f"event: status\ndata: {json.dumps(event)}\n\n"
+            yield format_sse(event, event="status")
             if event.get("status") in ("ready", "failed"):
-                yield f"event: done\ndata: {json.dumps(event)}\n\n"
+                yield format_sse(event, event="done")
                 break
 
-    return StreamingResponse(
-        event_stream(),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-            "X-Accel-Buffering": "no",
-        },
-    )
+    return sse_response(event_stream())
 
 
 @router.post("/documents/{document_id}/retry")

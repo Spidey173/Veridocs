@@ -6,11 +6,9 @@ rewrites follow-up questions, detects small talk, emits real citations, and perf
 
 import asyncio
 import re
-import json
 import logging
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Tuple
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import StreamingResponse
 
 from models import QueryRequest, StreamQueryRequest, QueryResponse, SourceInfo, CitationInfo, CitationCheckResult
 from vector_store import VectorStore
@@ -18,6 +16,7 @@ from llm_service import get_llm_service, LLMService
 from verification import extract_citations_from_answer, check_citations
 from pdf_processor import validate_question
 from rate_limiter import check_rate_limit
+from sse import format_sse, sse_response
 import database
 
 logger = logging.getLogger(__name__)
@@ -109,10 +108,6 @@ def rewrite_query_for_retrieval(question: str, history: Optional[List[Dict[str, 
         logger.warning(f"Query rewrite fallback to original: {e}")
 
     return question
-
-
-def _sse_event(event_type: str, data: Dict[str, Any]) -> str:
-    return f"event: {event_type}\ndata: {json.dumps(data)}\n\n"
 
 
 _BROAD_QUERY_RE = re.compile(
@@ -247,6 +242,95 @@ def _build_followup_suggestions(question: str, answer: str, chunks: List[Dict[st
     return suggestions[:3]
 
 
+def _extract_llm_headers(request: Request) -> Tuple[Optional[str], Optional[str], Optional[str]]:
+    x_api_key = request.headers.get("X-LLM-API-Key") or request.headers.get("X-OpenAI-Key")
+    x_base_url = request.headers.get("X-LLM-Base-Url")
+    x_model = request.headers.get("X-LLM-Model")
+    return x_api_key, x_base_url, x_model
+
+
+def _is_system_notice_answer(answer: str, llm: LLMService) -> bool:
+    lower_ans = answer.lower()
+    return (
+        not llm.is_configured()
+        or answer.strip().startswith("⚠️")
+        or "No LLM is configured" in answer
+        or "Rate Limit Reached" in answer
+        or "not found in the document" in lower_ans
+        or "couldn't find this in the document" in lower_ans
+    )
+
+
+def _safe_log_query(
+    session_id: str,
+    question: str,
+    retrieval_strategy: str,
+    check_result: Optional[Dict[str, Any]],
+) -> None:
+    try:
+        database.log_query(
+            session_id=session_id,
+            question=question,
+            retrieval_strategy=retrieval_strategy,
+            citation_score=check_result.get("citation_score") if check_result else None,
+            total_claims=check_result.get("total_claims", 0) if check_result else 0,
+            supported_claims=check_result.get("supported_claims", 0) if check_result else 0,
+        )
+    except Exception as e:
+        logger.debug(f"Query log skipped: {e}")
+
+
+async def _retrieve_chunks_for_query(
+    question: str,
+    search_query: str,
+    session_id: str,
+    active_files: Optional[List[str]],
+) -> Tuple[List[Dict[str, Any]], str, int, int]:
+    """Run graph routing + stratified/hybrid vector search without blocking the event loop."""
+    retrieval_strategy = "hybrid"
+    graph_chunks: List[Dict[str, Any]] = []
+    try:
+
+        def _run_graph_route():
+            with database.get_db() as db:
+                from graph.router import GraphQARouter
+
+                router_svc = GraphQARouter(db)
+                return router_svc.route_query(question, session_id=session_id, active_files=active_files)
+
+        graph_chunks, strat = await asyncio.to_thread(_run_graph_route)
+        if graph_chunks:
+            retrieval_strategy = strat
+    except Exception as eg:
+        logger.debug(f"Graph QA routing bypassed: {eg}")
+
+    broad = is_broad_question(search_query) or is_broad_question(question)
+    if broad:
+        summary_chunks = await asyncio.to_thread(_load_cached_summary_report_chunks, session_id, active_files)
+        vector_chunks = await asyncio.to_thread(
+            VectorStore.search_stratified,
+            session_id=session_id,
+            query=search_query,
+            top_k=10,
+            active_files=active_files,
+        )
+        if summary_chunks:
+            vector_chunks = summary_chunks[:3] + vector_chunks[:8]
+            retrieval_strategy = "summary_stratified"
+        else:
+            retrieval_strategy = "stratified"
+    else:
+        vector_chunks = await asyncio.to_thread(
+            VectorStore.search,
+            session_id=session_id,
+            query=search_query,
+            active_files=active_files,
+        )
+
+    chunks = (graph_chunks[:4] + vector_chunks[:4]) if graph_chunks else vector_chunks
+    return chunks, retrieval_strategy, len(graph_chunks), len(vector_chunks)
+
+
 @router.post("/api/query", response_model=QueryResponse)
 async def query_documents(request: Request, body: QueryRequest):
     """Answer a question based on uploaded documents using vector search and LLM."""
@@ -267,9 +351,7 @@ async def query_documents(request: Request, body: QueryRequest):
 
     # Abuse protection: Rate limit per IP unless custom key is provided
     client_ip = request.client.host if request.client else "127.0.0.1"
-    x_api_key = request.headers.get("X-LLM-API-Key") or request.headers.get("X-OpenAI-Key")
-    x_base_url = request.headers.get("X-LLM-Base-Url")
-    x_model = request.headers.get("X-LLM-Model")
+    x_api_key, x_base_url, x_model = _extract_llm_headers(request)
 
     limit_err = check_rate_limit(client_ip, action="query", has_custom_key=bool(x_api_key))
     if limit_err:
@@ -280,55 +362,13 @@ async def query_documents(request: Request, body: QueryRequest):
     # 2. Rewrite follow-ups into standalone retrieval query if needed
     search_query = await asyncio.to_thread(rewrite_query_for_retrieval, body.question, body.history, llm)
 
-    # 3. Graph-Aware Query Routing
-    retrieval_strategy = "hybrid"
-    graph_chunks = []
-    try:
-
-        def _run_graph_route():
-            with database.get_db() as db:
-                from graph.router import GraphQARouter
-
-                router_svc = GraphQARouter(db)
-                return router_svc.route_query(body.question, session_id=body.session_id, active_files=body.active_files)
-
-        graph_chunks, strat = await asyncio.to_thread(_run_graph_route)
-        if graph_chunks:
-            retrieval_strategy = strat
-    except Exception as eg:
-        logger.debug(f"Graph QA routing bypassed: {eg}")
-
-    # Retrieve vector chunks without blocking the event loop
-    broad = is_broad_question(search_query) or is_broad_question(body.question)
-    if broad:
-        summary_chunks = await asyncio.to_thread(_load_cached_summary_report_chunks, body.session_id, body.active_files)
-        vector_chunks = await asyncio.to_thread(
-            VectorStore.search_stratified,
-            session_id=body.session_id,
-            query=search_query,
-            top_k=10,
-            active_files=body.active_files,
-        )
-        if summary_chunks:
-            vector_chunks = summary_chunks[:3] + vector_chunks[:8]
-            retrieval_strategy = "summary_stratified"
-        else:
-            retrieval_strategy = "stratified"
-    else:
-        vector_chunks = await asyncio.to_thread(
-            VectorStore.search,
-            session_id=body.session_id,
-            query=search_query,
-            active_files=body.active_files,
-        )
-
-    if graph_chunks:
-        chunks = graph_chunks[:4] + vector_chunks[:4]
-    else:
-        chunks = vector_chunks
+    # 3. Graph-Aware + Vector Retrieval
+    chunks, retrieval_strategy, n_graph, n_vec = await _retrieve_chunks_for_query(
+        body.question, search_query, body.session_id, body.active_files
+    )
 
     logger.info(
-        f"[Retrieval Decision] Strategy: {retrieval_strategy} | Graph Chunks: {len(graph_chunks)} | Vector Chunks: {len(vector_chunks)}"
+        f"[Retrieval Decision] Strategy: {retrieval_strategy} | Graph Chunks: {n_graph} | Vector Chunks: {n_vec}"
     )
 
     if not chunks:
@@ -350,29 +390,12 @@ async def query_documents(request: Request, body: QueryRequest):
         raise HTTPException(status_code=500, detail=f"LLM request error: {str(e)}")
 
     # 5. Extract citations and check grounding
-    lower_ans = answer.lower()
-    is_system_notice = (
-        not llm.is_configured()
-        or answer.strip().startswith("⚠️")
-        or "No LLM is configured" in answer
-        or "not found in the document" in lower_ans
-        or "couldn't find this in the document" in lower_ans
-    )
+    is_system_notice = _is_system_notice_answer(answer, llm)
     citations = extract_citations_from_answer(answer, chunks) if not is_system_notice else []
     check_result = await asyncio.to_thread(check_citations, answer, chunks) if not is_system_notice else None
 
     if not is_system_notice:
-        try:
-            database.log_query(
-                session_id=body.session_id,
-                question=body.question,
-                retrieval_strategy=retrieval_strategy,
-                citation_score=check_result.get("citation_score") if check_result else None,
-                total_claims=check_result.get("total_claims", 0) if check_result else 0,
-                supported_claims=check_result.get("supported_claims", 0) if check_result else 0,
-            )
-        except Exception as e:
-            logger.debug(f"Query log skipped: {e}")
+        _safe_log_query(body.session_id, body.question, retrieval_strategy, check_result)
 
     sources = [
         SourceInfo(
@@ -406,21 +429,18 @@ async def stream_query_endpoint(request: Request, body: StreamQueryRequest):
 
     # Abuse protection: Rate limit per IP unless custom key is provided
     client_ip = request.client.host if request.client else "127.0.0.1"
-    x_api_key = request.headers.get("X-LLM-API-Key") or request.headers.get("X-OpenAI-Key")
-    x_base_url = request.headers.get("X-LLM-Base-Url")
-    x_model = request.headers.get("X-LLM-Model")
+    x_api_key, x_base_url, x_model = _extract_llm_headers(request)
 
     limit_err = check_rate_limit(client_ip, action="query", has_custom_key=bool(x_api_key))
     if limit_err:
         raise HTTPException(status_code=429, detail=limit_err)
 
     async def event_generator():
-
         # 1. Handle small talk directly: skip retrieval and citation check
         small_talk_reply = detect_small_talk(body.question)
         if small_talk_reply:
-            yield _sse_event("token", {"text": small_talk_reply})
-            yield _sse_event("done", {})
+            yield format_sse({"text": small_talk_reply}, event="token")
+            yield format_sse({}, event="done")
             return
 
         try:
@@ -429,123 +449,49 @@ async def stream_query_endpoint(request: Request, body: StreamQueryRequest):
             # 2. Rewrite follow-ups into standalone query for retrieval
             search_query = await asyncio.to_thread(rewrite_query_for_retrieval, body.question, body.history, llm)
 
-            # 3. Graph-Aware Query Routing
-            retrieval_strategy = "hybrid"
-            graph_chunks = []
-            try:
-
-                def _run_stream_graph_route():
-                    with database.get_db() as db:
-                        from graph.router import GraphQARouter
-
-                        router_svc = GraphQARouter(db)
-                        return router_svc.route_query(
-                            body.question, session_id=body.session_id, active_files=body.active_files
-                        )
-
-                graph_chunks, strat = await asyncio.to_thread(_run_stream_graph_route)
-                if graph_chunks:
-                    retrieval_strategy = strat
-            except Exception as eg:
-                logger.debug(f"Graph QA routing bypassed in stream: {eg}")
-
-            # Retrieve top vector chunks without blocking the event loop
-            broad = is_broad_question(search_query) or is_broad_question(body.question)
-            if broad:
-                summary_chunks = await asyncio.to_thread(
-                    _load_cached_summary_report_chunks, body.session_id, body.active_files
-                )
-                vector_chunks = await asyncio.to_thread(
-                    VectorStore.search_stratified,
-                    session_id=body.session_id,
-                    query=search_query,
-                    top_k=10,
-                    active_files=body.active_files,
-                )
-                if summary_chunks:
-                    vector_chunks = summary_chunks[:3] + vector_chunks[:8]
-                    retrieval_strategy = "summary_stratified"
-                else:
-                    retrieval_strategy = "stratified"
-            else:
-                vector_chunks = await asyncio.to_thread(
-                    VectorStore.search,
-                    session_id=body.session_id,
-                    query=search_query,
-                    active_files=body.active_files,
-                )
-
-            if graph_chunks:
-                chunks = graph_chunks[:4] + vector_chunks[:4]
-            else:
-                chunks = vector_chunks
-
-            logger.info(
-                f"[Stream Retrieval] Strategy: {retrieval_strategy} | Graph: {len(graph_chunks)} | Vector: {len(vector_chunks)}"
+            # 3. Graph-Aware + Vector Retrieval
+            chunks, retrieval_strategy, n_graph, n_vec = await _retrieve_chunks_for_query(
+                body.question, search_query, body.session_id, body.active_files
             )
 
+            logger.info(f"[Stream Retrieval] Strategy: {retrieval_strategy} | Graph: {n_graph} | Vector: {n_vec}")
+
             if not chunks:
-                yield _sse_event("token", {"text": "I couldn't find this in the document."})
-                yield _sse_event("done", {})
+                yield format_sse({"text": "I couldn't find this in the document."}, event="token")
+                yield format_sse({}, event="done")
                 return
 
-            yield _sse_event("strategy", {"strategy": retrieval_strategy})
+            yield format_sse({"strategy": retrieval_strategy}, event="strategy")
 
             # 4. Stream LLM tokens
             full_answer = ""
             async for token in llm.generate_answer_stream(body.question, chunks, history=body.history):
                 full_answer += token
-                yield _sse_event("token", {"text": token})
+                yield format_sse({"text": token}, event="token")
 
             # 5. Extract citations and check grounding ONLY on real answers
-            lower_full = full_answer.lower()
-            is_system_notice = (
-                not llm.is_configured()
-                or full_answer.strip().startswith("⚠️")
-                or "No LLM is configured" in full_answer
-                or "Rate Limit Reached" in full_answer
-                or "not found in the document" in lower_full
-                or "couldn't find this in the document" in lower_full
-            )
+            is_system_notice = _is_system_notice_answer(full_answer, llm)
 
             if full_answer and not is_system_notice:
                 citations = extract_citations_from_answer(full_answer, chunks)
                 for c in citations:
-                    yield _sse_event("citation", c)
+                    yield format_sse(c, event="citation")
 
                 check_result = await asyncio.to_thread(check_citations, full_answer, chunks)
                 if check_result.get("total_claims", 0) > 0:
-                    yield _sse_event("citation_check", check_result)
+                    yield format_sse(check_result, event="citation_check")
 
                 followups = _build_followup_suggestions(body.question, full_answer, chunks)
                 if followups:
-                    yield _sse_event("followups", {"suggestions": followups})
+                    yield format_sse({"suggestions": followups}, event="followups")
 
-                try:
-                    database.log_query(
-                        session_id=body.session_id,
-                        question=body.question,
-                        retrieval_strategy=retrieval_strategy,
-                        citation_score=check_result.get("citation_score") if check_result else None,
-                        total_claims=check_result.get("total_claims", 0) if check_result else 0,
-                        supported_claims=check_result.get("supported_claims", 0) if check_result else 0,
-                    )
-                except Exception as e:
-                    logger.debug(f"Stream query log skipped: {e}")
+                _safe_log_query(body.session_id, body.question, retrieval_strategy, check_result)
 
-            yield _sse_event("done", {})
+            yield format_sse({}, event="done")
 
         except Exception as e:
             logger.error(f"Error during query stream: {e}", exc_info=True)
-            yield _sse_event("error", {"message": str(e)})
-            yield _sse_event("done", {})
+            yield format_sse({"message": str(e)}, event="error")
+            yield format_sse({}, event="done")
 
-    return StreamingResponse(
-        event_generator(),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-            "X-Accel-Buffering": "no",
-        },
-    )
+    return sse_response(event_generator())

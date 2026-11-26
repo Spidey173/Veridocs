@@ -5,7 +5,9 @@ Provides isolated environment fixtures for SQLite and PostgreSQL tests.
 
 import os
 import sys
+import time
 from pathlib import Path
+from typing import Any, Dict
 import pytest
 from fastapi.testclient import TestClient
 
@@ -100,6 +102,24 @@ def clean_environment(tmp_path, monkeypatch):
 @pytest.fixture
 def test_client():
     return TestClient(main.app)
+
+
+def wait_for_status(
+    test_client: TestClient,
+    url: str,
+    max_attempts: int = 240,
+    interval: float = 0.05,
+) -> Dict[str, Any]:
+    """Poll a background task endpoint until status reaches ready or failed."""
+    payload: Dict[str, Any] = {}
+    for _ in range(max_attempts):
+        res = test_client.get(url)
+        assert res.status_code == 200
+        payload = res.json()
+        if payload.get("status") in ("ready", "failed"):
+            return payload
+        time.sleep(interval)
+    return payload
 
 
 @pytest.fixture

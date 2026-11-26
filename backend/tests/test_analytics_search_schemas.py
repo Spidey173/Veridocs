@@ -6,9 +6,10 @@ Tests for analytics, cross-document search, and schema extraction:
 """
 
 import io
-import time
 from docx import Document as DocxDocument
 from fastapi.testclient import TestClient
+
+from .conftest import wait_for_status
 
 from extraction.schemas import InvoiceExtraction, ContractExtraction
 from extraction.extractor import SchemaExtractor
@@ -117,12 +118,7 @@ def test_cross_document_search_and_analytics(test_client: TestClient, monkeypatc
     d2_id = r2.json()["document_id"]
 
     for did in (d1_id, d2_id):
-        status_val = None
-        for _ in range(600):
-            status_val = test_client.get(f"/documents/{did}/status").json()["status"]
-            if status_val in ("ready", "failed"):
-                break
-            time.sleep(0.05)
+        status_val = wait_for_status(test_client, f"/documents/{did}/status", max_attempts=600).get("status")
         assert status_val == "ready"
 
     # 1. Cross-document search with no session scope (library)

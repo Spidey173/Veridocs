@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { getApiBase, checkBackendHealth, getUserApiKey, setUserApiKey } from "../lib/api";
+import { EMPTY_ANALYTICS } from "./fixtures/analytics";
 
 describe("API Client", () => {
   const originalEnv = process.env.NEXT_PUBLIC_API_URL;
@@ -95,24 +96,16 @@ describe("API Client", () => {
 
   it("fetchAnalytics calls /api/analytics and returns zeroed metrics on empty DB", async () => {
     const { fetchAnalytics } = await import("../lib/api");
-    const emptyPayload = {
-      documents_uploaded: 0,
-      documents_analyzed: 0,
-      questions_asked: 0,
-      flags_found: 0,
-      avg_verification_score: 0,
-      by_day: [],
-    };
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
-      json: async () => emptyPayload,
+      json: async () => EMPTY_ANALYTICS,
     });
     global.fetch = fetchMock;
 
     const result = await fetchAnalytics();
     expect(fetchMock).toHaveBeenCalledWith("/api/analytics");
-    expect(result).toEqual(emptyPayload);
+    expect(result).toEqual(EMPTY_ANALYTICS);
   });
 
   it("fetchAnalytics surfaces HTTP status and detail on error", async () => {

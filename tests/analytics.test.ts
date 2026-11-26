@@ -2,6 +2,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { AnalyticsDashboardBody } from "../components/workspace/AnalyticsDashboard";
+import { EMPTY_ANALYTICS } from "./fixtures/analytics";
 
 describe("AnalyticsDashboardBody", () => {
   it("renders error banner with server message and Retry button", () => {
@@ -34,14 +35,7 @@ describe("AnalyticsDashboardBody", () => {
   it("renders zeroed metric cards and empty activity notice when database has no data", () => {
     const html = renderToStaticMarkup(
       React.createElement(AnalyticsDashboardBody, {
-        data: {
-          documents_uploaded: 0,
-          documents_analyzed: 0,
-          questions_asked: 0,
-          flags_found: 0,
-          avg_verification_score: 0,
-          by_day: [],
-        },
+        data: EMPTY_ANALYTICS,
         loading: false,
         error: null,
         onRetry: vi.fn(),

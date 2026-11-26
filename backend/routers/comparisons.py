@@ -7,15 +7,14 @@ Endpoints:
 - GET /comparisons/{id}/export: Exports comparison redline and risk report to Markdown
 """
 
-import json
 import logging
 from typing import Dict, Any
 from fastapi import APIRouter, HTTPException, Request, Body
-from fastapi.responses import StreamingResponse
 
 import database
 from models_db import Document, Comparison
 from queue_service import enqueue_task, subscribe_status_events
+from sse import format_sse, sse_response
 from tasks import process_comparison_task
 from comparison.service import export_comparison_to_markdown
 
@@ -89,25 +88,19 @@ async def get_comparison_events(comparison_id: str):
             raise HTTPException(status_code=404, detail=f"Comparison '{comparison_id}' not found.")
 
     async def event_generator():
-        yield f"data: {json.dumps({'comparison_id': comparison_id, 'status': comp.status, 'stage_message': 'Subscribed to comparison events'})}\n\n"
+        yield format_sse(
+            {"comparison_id": comparison_id, "status": comp.status, "stage_message": "Subscribed to comparison events"}
+        )
         if comp.status in ("ready", "failed"):
-            yield f"data: {json.dumps({'comparison_id': comparison_id, 'status': comp.status, 'stage_message': 'Completed'})}\n\n"
+            yield format_sse({"comparison_id": comparison_id, "status": comp.status, "stage_message": "Completed"})
             return
 
         async for event in subscribe_status_events(comparison_id):
-            yield f"data: {json.dumps(event)}\n\n"
+            yield format_sse(event)
             if event.get("status") in ("ready", "failed"):
                 break
 
-    return StreamingResponse(
-        event_generator(),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-            "X-Accel-Buffering": "no",
-        },
-    )
+    return sse_response(event_generator())
 
 
 @router.get("/comparisons/{comparison_id}/export")

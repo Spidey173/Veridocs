@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from ingestion.router import validate_and_detect_file_type, parse_document
 from ingestion import docx_backend
+from .conftest import wait_for_status
 
 
 def _build_sample_docx_bytes() -> bytes:
@@ -80,8 +81,6 @@ def test_docx_parsing_paragraphs_headings_and_tables(tmp_path):
 
 
 def test_docx_pipeline_and_text_viewer_fallback(test_client: TestClient, tmp_path):
-    import time
-
     docx_bytes = _build_sample_docx_bytes()
     files = {
         "file": (
@@ -95,14 +94,7 @@ def test_docx_pipeline_and_text_viewer_fallback(test_client: TestClient, tmp_pat
     doc_id = res.json()["document_id"]
 
     # Poll status until background thread finishes (ready)
-    status_val = None
-    for _ in range(200):
-        st_res = test_client.get(f"/documents/{doc_id}/status")
-        assert st_res.status_code == 200
-        status_val = st_res.json()["status"]
-        if status_val in ("ready", "failed"):
-            break
-        time.sleep(0.05)
+    status_val = wait_for_status(test_client, f"/documents/{doc_id}/status", max_attempts=200).get("status")
     assert status_val == "ready"
 
     # Tables endpoint works for docx

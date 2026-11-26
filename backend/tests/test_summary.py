@@ -4,9 +4,10 @@ force regeneration, and NLI verification grounding scores.
 """
 
 import io
-import time
 from docx import Document as DocxDocument
 from fastapi.testclient import TestClient
+
+from .conftest import wait_for_status
 
 
 def _upload_sample_docx(test_client: TestClient) -> str:
@@ -35,12 +36,7 @@ def _upload_sample_docx(test_client: TestClient) -> str:
     assert res.status_code == 200
     doc_id = res.json()["document_id"]
 
-    st = ""
-    for _ in range(240):
-        st = test_client.get(f"/documents/{doc_id}/status").json()["status"]
-        if st in ("ready", "failed"):
-            break
-        time.sleep(0.05)
+    st = wait_for_status(test_client, f"/documents/{doc_id}/status").get("status")
     assert st == "ready"
     return doc_id
 
@@ -59,16 +55,7 @@ def test_summary_generation_caching_and_nli_verification(test_client: TestClient
     assert post_res.json()["status"] in ("queued", "processing", "ready")
 
     # 3. Poll GET until ready
-    summary_data = None
-    for _ in range(240):
-        g = test_client.get(f"/documents/{doc_id}/summary")
-        assert g.status_code == 200
-        summary_data = g.json()
-        if summary_data["status"] in ("ready", "failed"):
-            break
-        time.sleep(0.05)
-
-    assert summary_data is not None
+    summary_data = wait_for_status(test_client, f"/documents/{doc_id}/summary")
     assert summary_data["status"] == "ready"
     s = summary_data["summary"]
     assert s["main_purpose"]
@@ -94,9 +81,5 @@ def test_summary_generation_caching_and_nli_verification(test_client: TestClient
     assert regen_res.status_code == 200
     assert regen_res.json()["status"] in ("queued", "processing", "ready")
 
-    for _ in range(240):
-        g2 = test_client.get(f"/documents/{doc_id}/summary")
-        if g2.json()["status"] in ("ready", "failed"):
-            break
-        time.sleep(0.05)
-    assert g2.json()["status"] == "ready"
+    g2 = wait_for_status(test_client, f"/documents/{doc_id}/summary")
+    assert g2["status"] == "ready"

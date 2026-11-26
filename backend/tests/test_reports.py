@@ -4,9 +4,10 @@ and export endpoints (?format=md|pdf|docx).
 """
 
 import io
-import time
 from docx import Document as DocxDocument
 from fastapi.testclient import TestClient
+
+from .conftest import wait_for_status
 
 
 def _upload_contract_docx(test_client: TestClient) -> str:
@@ -38,12 +39,7 @@ def _upload_contract_docx(test_client: TestClient) -> str:
     assert res.status_code == 200
     doc_id = res.json()["document_id"]
 
-    st = ""
-    for _ in range(240):
-        st = test_client.get(f"/documents/{doc_id}/status").json()["status"]
-        if st in ("ready", "failed"):
-            break
-        time.sleep(0.05)
+    st = wait_for_status(test_client, f"/documents/{doc_id}/status").get("status")
     assert st == "ready"
     return doc_id
 

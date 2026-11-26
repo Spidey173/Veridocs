@@ -32,6 +32,20 @@ class Page(BaseModel):
     has_tables: bool = False
     has_signature_block: bool = False
 
+    def to_dict(self) -> Dict[str, Any]:
+        """Serialize page into the standard pipeline page dictionary."""
+        return {
+            "page": self.number,
+            "page_number": self.number,
+            "text": self.text,
+            "blocks": self.blocks,
+            "tables": [t.model_dump() for t in self.tables],
+            "extraction_method": self.extraction_method,
+            "ocr_confidence": self.ocr_confidence,
+            "has_figures": self.has_figures,
+            "has_tables": self.has_tables,
+        }
+
 
 class ParsedDocument(BaseModel):
     """Standardized document representation from any parser backend."""
@@ -44,6 +58,10 @@ class ParsedDocument(BaseModel):
     def model_post_init(self, __context: Any) -> None:
         if not self.total_pages:
             self.total_pages = len(self.pages)
+
+    def to_page_dicts(self) -> List[Dict[str, Any]]:
+        """Serialize all parsed pages into pipeline page dictionaries."""
+        return [p.to_dict() for p in self.pages]
 
 
 class ParserBackend(ABC):

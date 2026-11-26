@@ -28,19 +28,7 @@ def test_section_path_stored_and_returned_in_retrieval(tmp_path):
     doc.save(str(docx_path))
 
     parsed = parse_document(docx_path, filename="terms.docx")
-    pages_data = [
-        {
-            "page": p.number,
-            "page_number": p.number,
-            "text": p.text,
-            "blocks": p.blocks,
-            "tables": [t.model_dump() for t in p.tables],
-            "extraction_method": p.extraction_method,
-            "ocr_confidence": p.ocr_confidence,
-        }
-        for p in parsed.pages
-    ]
-    chunks = chunk_text(pages_data, document_name="terms.docx")
+    chunks = chunk_text(parsed.to_page_dicts(), document_name="terms.docx")
     assert any(c.get("section_path") == "3 > 3.1 Payment Terms" for c in chunks)
     assert any(c.get("section_path") == "3 > 3.2 Late Fees" for c in chunks)
 
@@ -84,18 +72,7 @@ def test_pdf_fixture_section_path_extraction():
 
     fixtures_dir = Path(__file__).resolve().parent.parent.parent / "tests" / "fixtures"
     parsed = parse_document(fixtures_dir / "digital_doc.pdf")
-    pages_data = [
-        {
-            "page": p.number,
-            "page_number": p.number,
-            "text": p.text,
-            "blocks": p.blocks,
-            "tables": [t.model_dump() for t in p.tables],
-            "extraction_method": p.extraction_method,
-        }
-        for p in parsed.pages
-    ]
-    chunks = chunk_text(pages_data, document_name="digital_doc.pdf")
+    chunks = chunk_text(parsed.to_page_dicts(), document_name="digital_doc.pdf")
     assert len(chunks) >= 1
     # Ensure chunks have section_path key and at least one heading was detected
     assert all("section_path" in c for c in chunks)
