@@ -51,34 +51,44 @@ Services started:
 
 ### 2. Local Development (SQLite + In-Process Worker Fallback)
 
-Backend:
+One-command launcher (starts FastAPI + Next.js and auto-provisions `.venv` / `.env` on first run):
+```bash
+npm install
+npm run dev   # or: make dev
+```
+
+Or run services individually:
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env
-# Optional: leave DATABASE_URL unset or set sqlite:///backend/data/veridocs.db for local dev
+# Leave DATABASE_URL unset (or set sqlite:///backend/data/veridocs.db) for local SQLite dev
 alembic upgrade head
-cd backend && uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+PYTHONPATH=backend uvicorn backend.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir backend
 ```
 
 Frontend (in a second terminal):
 ```bash
-npm install
-npm run dev
+npm run dev:frontend
 ```
 
 ### Environment Variables
+
+See [.env.example](.env.example) for the full template.
 
 | Variable | Default | Purpose |
 | :--- | :--- | :--- |
 | `DATABASE_URL` | `sqlite:///backend/data/veridocs.db` | PostgreSQL (`pgvector`) or SQLite database connection string |
 | `REDIS_URL` | `redis://localhost:6379/0` | Redis URL for RQ queue and status pub/sub (falls back to in-process threadpool) |
 | `PARSER_BACKEND` | `docling` | Primary PDF parser (`docling` falls back to `pymupdf`/`pypdf` if uninstalled) |
-| `OCR_FALLBACK` | `true` | Enables RapidOCR on scanned pages or images below `OCR_TEXT_LAYER_MIN_CHARS` |
+| `OCR_FALLBACK` | `true` | Enables RapidOCR/Tesseract on scanned pages or images below `OCR_TEXT_LAYER_MIN_CHARS` |
 | `NLI_ENABLED` | `false` | Enables CrossEncoder model (`NLI_MODEL`) instead of heuristic NLI screen |
 | `VISION_ENABLED` | `false` | Enables multimodal page vision analysis for flagged figures/signatures |
 | `FLAGS_ENABLED` | `true` | Runs deterministic anomaly checks during ingestion |
+| `EXTRACTION_ENABLED` | `true` | Enables structured schema extraction (`FieldEvidence`) during ingestion |
+| `NER_ENABLED` / `GLINER_ENABLED` | `true` / `false` | Enables regex/heuristic NER and optional GLiNER neural NER |
+| `RERANK_ENABLED` | `false` | Enables cross-encoder reranking on retrieved chunks |
 | `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | unset | Universal OpenAI-compatible provider config (or `OPENAI_API_KEY`, `GROQ_API_KEY`, `OLLAMA_BASE_URL`) |
 | `NEXT_PUBLIC_API_URL` | `http://localhost:8000` | Backend base URL used by the Next.js frontend |
 
@@ -120,37 +130,51 @@ Full methodology and caveats are in [docs/EVALUATION.md](docs/EVALUATION.md) and
 ## Project Structure
 
 ```text
+├── app/                          # Next.js App Router entrypoint, layout, global styles
 ├── backend/
-│   ├── alembic/              # Database schema migrations (001..008)
-│   ├── classification/       # Heuristic & LLM document classifier
-│   ├── comparison/           # Clause segmentation, Hungarian aligner, word diffing
-│   ├── entities/             # Regex/heuristic NER extractor
-│   ├── extraction/           # Typed schemas (FieldEvidence) & verification checks
-│   ├── flags/                # Invoice/contract anomaly checkers
-│   ├── graph/                # Canonical entity resolution, graph builder, QA router
-│   ├── ingestion/            # Magic-byte validation, Docling/PyMuPDF/DOCX/OCR parsers
-│   ├── routers/              # FastAPI endpoints (documents, query, comparisons, graph, analytics, system)
-│   ├── tests/                # Pytest test suite (82 tests)
+│   ├── alembic/                  # Database schema migrations (001..008)
+│   ├── api/                      # FastAPI route modules (analytics, comparisons, documents, graph, query, system)
+│   ├── core/                     # Settings, SQLAlchemy/pgvector DB, Redis/RQ queue, rate limiter, SSE helpers
+│   ├── models/                   # SQLAlchemy ORM models (orm.py) & Pydantic schemas (schemas.py)
+│   ├── services/                 # Domain pipelines & engines:
+│   │   ├── classification/       # Heuristic & LLM document classifier
+│   │   ├── comparison/           # Clause segmentation, Hungarian aligner, word diffing
+│   │   ├── entities/             # Regex/heuristic NER extractor
+│   │   ├── extraction/           # Typed schemas (FieldEvidence) & verification checks
+│   │   ├── flags/                # Invoice/contract anomaly checkers
+│   │   ├── graph/                # Canonical entity resolution, graph builder, QA router
+│   │   ├── ingestion/            # Magic-byte validation, Docling/PyMuPDF/DOCX/OCR parsers
+│   │   ├── vision/               # Multimodal page vision classifier & service
+│   │   ├── llm_service.py        # Pooled OpenAI-compatible streaming/JSON client
+│   │   ├── pdf_processor.py      # Section-aware text/table chunking
+│   │   ├── report_generator.py   # Cited risk report generator & MD/PDF/DOCX exporter
+│   │   ├── summarizer.py         # Map-reduce summary generator + grounding check
+│   │   ├── tasks.py              # Background ingestion, summary, and comparison jobs
+│   │   ├── vector_store.py       # Hybrid dense + sparse RRF retrieval & cache
+│   │   └── verification.py       # Citation extractor & two-stage claim verifier
+│   ├── tests/                    # Pytest test suite (87 tests)
 │   ├── Dockerfile
-│   ├── main.py               # FastAPI entrypoint & lifespan setup
-│   ├── verification.py       # Citation extractor & two-stage claim verifier
-│   └── worker.py             # RQ background worker entrypoint
-├── components/               # Next.js React components (workspace, chat, upload, pdf-viewer)
-├── docs/                     # Architecture, OpenAPI reference, evaluation, performance docs
-├── evals/                    # Reproducible domain evaluation benchmarks
-├── lib/                      # Typed API client & Zustand store
-├── scripts/                  # Fixture generator, SQLite->PG migration, benchmark runner
-├── tests/                    # Frontend Vitest suite (14 tests) & shared fixtures
+│   ├── main.py                   # FastAPI entrypoint & lifespan setup
+│   └── worker.py                 # RQ background worker entrypoint
+├── components/                   # Next.js React components (workspace, chat, upload, pdf-viewer)
+├── docs/                         # Architecture, OpenAPI reference, evaluation, performance docs
+├── evals/                        # Reproducible domain evaluation benchmarks
+├── lib/                          # Typed API client & Zustand store
+├── public/                       # Static sample documents
+├── scripts/                      # Dev launcher, fixture generator, SQLite->PG migration, benchmarks
+├── tests/                        # Frontend Vitest suite (19 tests) & shared fixtures
 ├── docker-compose.yml
-├── Makefile                  # lint, test, build, clean targets
-└── pyproject.toml            # Ruff & mypy configuration
+├── Makefile                      # dev, run, lint, format, test, eval, build, clean targets
+└── pyproject.toml                # Ruff & mypy configuration
 ```
 
 ## Testing & Linting
 
 ```bash
-make lint    # ruff check + mypy backend + eslint + tsc --noEmit
-make test    # 82 backend pytest tests + 14 frontend vitest tests
+make lint    # ruff check + ruff format --check + mypy backend + eslint + tsc --noEmit
+make format  # ruff format backend scripts evals
+make test    # 87 backend pytest tests + 19 frontend vitest tests
+make eval    # Run ingestion benchmark suite (evals/ingestion_eval.py)
 make build   # Production Next.js webpack build
 ```
 
