@@ -266,7 +266,7 @@ class SchemaExtractor:
                 "payment_terms": {"value": "Net 30", "page": 1, "quote": "", "confidence": 0.85},
             }
 
-        elif doc_type == "contract":
+        if doc_type == "contract":
             term_m = re.search(
                 r"Invoices\s+(?:are|shall\s+be)\s+payable\s+(?:net\s+)?(\d+\s+days)", all_text, re.IGNORECASE
             )
@@ -343,7 +343,7 @@ class SchemaExtractor:
                 ],
             }
 
-        elif doc_type == "resume":
+        if doc_type == "resume":
             lines = [ln.strip() for ln in first_page_text.splitlines() if ln.strip()]
             candidate_name = lines[0][:100] if lines else "Candidate"
             contact_line = ""
@@ -420,22 +420,22 @@ class SchemaExtractor:
                 res_data["summary"] = {"value": summary_val, "page": 1, "quote": summary_val[:180], "confidence": 0.90}
             return res_data
 
-        else:  # research_paper or other (never emit fake hardcoded metadata)
-            lines = [ln.strip() for ln in first_page_text.splitlines() if ln.strip()]
-            title_quote = lines[0][:150] if lines else "Document Overview"
-            return {
-                "title": {"value": title_quote, "page": 1, "quote": title_quote, "confidence": 0.90},
-                "abstract": {
-                    "value": first_page_text[:300],
-                    "page": 1,
-                    "quote": first_page_text[:150],
-                    "confidence": 0.92,
-                },
-                "authors": [],
-                "key_findings": [],
-                "datasets": [],
-                "limitations": [],
-            }
+        # research_paper or other (never emit fake hardcoded metadata)
+        lines = [ln.strip() for ln in first_page_text.splitlines() if ln.strip()]
+        title_quote = lines[0][:150] if lines else "Document Overview"
+        return {
+            "title": {"value": title_quote, "page": 1, "quote": title_quote, "confidence": 0.90},
+            "abstract": {
+                "value": first_page_text[:300],
+                "page": 1,
+                "quote": first_page_text[:150],
+                "confidence": 0.92,
+            },
+            "authors": [],
+            "key_findings": [],
+            "datasets": [],
+            "limitations": [],
+        }
 
     def _llm_extract(
         self,

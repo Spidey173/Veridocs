@@ -282,8 +282,8 @@ def evaluate_contract_pairs(pairs: List[Dict[str, Any]], set_name: str) -> Dict[
     f1 = (2 * precision * recall) / max(precision + recall, 1e-6)
     risk_agreement_pct = (risk_agreements / max(total_evaluated_risks, 1)) * 100
 
-    print(f"| Metric | Result |")
-    print(f"| :--- | :---: |")
+    print("| Metric | Result |")
+    print("| :--- | :---: |")
     print(f"| Change Detection Precision | {precision:.1f}% |")
     print(f"| Change Detection Recall | {recall:.1f}% |")
     print(f"| **Change Detection F1** | **{f1:.1f}%** |")

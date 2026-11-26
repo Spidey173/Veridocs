@@ -66,7 +66,7 @@ def generate_suggested_questions(document_name: str, chunks: List[dict]) -> List
                 ]
                 if len(lines) >= 3:
                     return lines[:3]
-                elif lines:
+                if lines:
                     return lines
         except Exception as e:
             logger.warning(f"Could not generate dynamic suggestions via LLM: {e}")
@@ -155,7 +155,7 @@ async def upload_document_async(
     except Exception as e:
         logger.error(f"Error handling upload for {filename}: {e}", exc_info=True)
         database.update_document_status(doc_id, status="failed", error=str(e))
-        raise HTTPException(status_code=500, detail=f"Failed to queue document: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Failed to queue document: {str(e)}") from e
 
 
 @router.get("/documents/{document_id}/status")
@@ -537,10 +537,10 @@ async def generate_document_report(document_id: str):
             report = service.generate_report(document_id)
         return DocumentReportResponse(**report)
     except ValueError as ve:
-        raise HTTPException(status_code=400, detail=str(ve))
+        raise HTTPException(status_code=400, detail=str(ve)) from ve
     except Exception as e:
         logger.exception(f"Report generation failed for {document_id}: {e}")
-        raise HTTPException(status_code=500, detail=f"Report generation failed: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Report generation failed: {str(e)}") from e
 
 
 @router.get("/documents/{document_id}/report", response_model=DocumentReportResponse)
@@ -599,20 +599,19 @@ async def export_document_report(
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": f'attachment; filename="{safe_stem}_report.md"'},
         )
-    elif format == "pdf":
+    if format == "pdf":
         pdf_bytes = export_report_to_pdf(report_data)
         return Response(
             content=pdf_bytes,
             media_type="application/pdf",
             headers={"Content-Disposition": f'attachment; filename="{safe_stem}_report.pdf"'},
         )
-    else:
-        docx_bytes = export_report_to_docx(report_data)
-        return Response(
-            content=docx_bytes,
-            media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            headers={"Content-Disposition": f'attachment; filename="{safe_stem}_report.docx"'},
-        )
+    docx_bytes = export_report_to_docx(report_data)
+    return Response(
+        content=docx_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={"Content-Disposition": f'attachment; filename="{safe_stem}_report.docx"'},
+    )
 
 
 # ----------------------------------------------------------------------
@@ -762,7 +761,7 @@ async def upload_documents(
 
     except Exception as e:
         logger.error(f"Failed to generate embeddings or persist session: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail="Failed to compute embeddings for documents.")
+        raise HTTPException(status_code=500, detail="Failed to compute embeddings for documents.") from e
 
     return UploadResponse(
         session_id=sid,

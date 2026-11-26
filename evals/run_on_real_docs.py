@@ -141,7 +141,7 @@ def run_pipeline_on_real_docs():
         # 5. Document Classification
         page_dicts = [{"page_number": p.number, "text": p.text} for p in parsed.pages]
         doc_type, conf = classify_document(page_dicts, filename=doc_path.name)
-        print(f"\n--- Document Classification ---")
+        print("\n--- Document Classification ---")
         print(f"  Classified Type: {doc_type.upper()} (Confidence: {conf * 100:.1f}%)")
 
         # 6. Entity Extraction

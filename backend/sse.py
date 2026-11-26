@@ -22,4 +22,3 @@ def format_sse(data: Dict[str, Any], event: Optional[str] = None) -> str:
 def sse_response(generator: Any) -> StreamingResponse:
     """Wrap an async or sync SSE event generator with standard streaming headers."""
     return StreamingResponse(generator, media_type="text/event-stream", headers=SSE_HEADERS)
-

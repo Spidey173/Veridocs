@@ -62,7 +62,7 @@ def validate_and_detect_file_type(file_path: Path) -> str:
         except ValueError:
             raise
         except Exception as e:
-            raise ValueError(f"'{file_path.name}' is corrupt or not a valid PDF: {str(e)}")
+            raise ValueError(f"'{file_path.name}' is corrupt or not a valid PDF: {str(e)}") from e
         return "pdf"
 
     if header.startswith(MAGIC_SIGNATURES["png"]):

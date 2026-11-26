@@ -47,4 +47,3 @@ class VisionBackend(ABC):
         self, image_bytes: bytes, page_number: int, context_text: Optional[str] = None
     ) -> PageVisionOutput:
         """Analyze page image and return structured visual figures, signatures, and notes."""
-        pass

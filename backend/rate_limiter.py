@@ -49,6 +49,5 @@ def check_rate_limit(client_ip: str, action: str = "query", has_custom_key: bool
     if action == "upload":
         limit = settings.RATE_LIMIT_UPLOAD_PER_HOUR
         return _limiter.check(f"upload:{client_ip}", max_requests=limit)
-    else:
-        limit = settings.RATE_LIMIT_QUERY_PER_HOUR
-        return _limiter.check(f"query:{client_ip}", max_requests=limit)
+    limit = settings.RATE_LIMIT_QUERY_PER_HOUR
+    return _limiter.check(f"query:{client_ip}", max_requests=limit)

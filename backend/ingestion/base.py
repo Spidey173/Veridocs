@@ -70,4 +70,3 @@ class ParserBackend(ABC):
     @abstractmethod
     def parse(self, file_path: Path, filename: Optional[str] = None) -> ParsedDocument:
         """Parse file into standardized ParsedDocument structure."""
-        pass

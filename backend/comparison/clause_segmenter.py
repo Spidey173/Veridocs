@@ -158,7 +158,7 @@ class ClauseSegmenter:
                 groups = m.groups()
                 if len(groups) == 1:
                     return groups[0].strip(), groups[0].strip()
-                elif len(groups) >= 2:
+                if len(groups) >= 2:
                     num = groups[0].strip()
                     head = groups[1].strip() or None
                     return num, head

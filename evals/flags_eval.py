@@ -219,8 +219,8 @@ def run_benchmark_on_set(invoices: List[Dict[str, Any]], set_name: str) -> Dict[
 
     clean_fp_rate = (clean_docs_false_positives / max(clean_docs_count, 1)) * 100
 
-    print(f"| Rule ID | Precision | Recall | F1 Score |")
-    print(f"| :--- | :---: | :---: | :---: |")
+    print("| Rule ID | Precision | Recall | F1 Score |")
+    print("| :--- | :---: | :---: | :---: |")
     rule_f1_sum = 0
     for r, m in rule_metrics.items():
         p = (m["tp"] / max(m["tp"] + m["fp"], 1)) * 100

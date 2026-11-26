@@ -384,10 +384,10 @@ async def query_documents(request: Request, body: QueryRequest):
     try:
         answer = await asyncio.to_thread(llm.generate_answer, body.question, chunks, history=body.history)
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
         logger.error(f"LLM query failed: {e}")
-        raise HTTPException(status_code=500, detail=f"LLM request error: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"LLM request error: {str(e)}") from e
 
     # 5. Extract citations and check grounding
     is_system_notice = _is_system_notice_answer(answer, llm)

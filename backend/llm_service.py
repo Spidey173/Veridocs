@@ -153,7 +153,7 @@ class LLMService:
             return strip_raw_markers(raw_answer)
         except Exception as e:
             logger.error(f"LLM generation failed: {e}")
-            raise RuntimeError(f"LLM request failed: {str(e)}")
+            raise RuntimeError(f"LLM request failed: {str(e)}") from e
 
     async def generate_answer_stream(
         self, question: str, chunks: List[Dict[str, Any]], history: Optional[List[Dict[str, str]]] = None

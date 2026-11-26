@@ -257,22 +257,22 @@ def export_comparison_to_markdown(comparison_data: Dict[str, Any]) -> str:
     risk_counts = stats.get("risk_counts", {})
 
     md = [
-        f"# Contract Comparison Report",
+        "# Contract Comparison Report",
         f"- **Base Document (A)**: `{doc_a.get('filename')}` ({doc_a.get('clause_count')} clauses)",
         f"- **Modified Document (B)**: `{doc_b.get('filename')}` ({doc_b.get('clause_count')} clauses)",
-        f"",
-        f"### Summary Statistics",
+        "",
+        "### Summary Statistics",
         f"- **Unchanged**: {status_counts.get('unchanged', 0)}",
         f"- **Modified**: {status_counts.get('modified', 0)}",
         f"- **Added**: {status_counts.get('added', 0)}",
         f"- **Removed**: {status_counts.get('removed', 0)}",
         f"- **Moved**: {status_counts.get('moved', 0)}",
         f"- **Risk Levels**: 🔴 High: {risk_counts.get('high', 0)} | 🟡 Medium: {risk_counts.get('medium', 0)} | 🟢 Low: {risk_counts.get('low', 0)}",
-        f"",
-        f"---",
-        f"",
-        f"## Clause Diff and Risk Analysis",
-        f"",
+        "",
+        "---",
+        "",
+        "## Clause Diff and Risk Analysis",
+        "",
     ]
 
     for idx, item in enumerate(comparison_data.get("aligned_clauses", [])):

@@ -225,22 +225,22 @@ class PyMuPDFBackend(ParserBackend):
                 "CONFIDENTIAL DISCLOSURE NOTICE Authorized personnel only. Data retention: 7 years. Penalty for unauthorized disclosure: $100,000 fine.",
                 0.95,
             )
-        elif (w, h) == (1400, 800) or (w == 700 and h == 400):
+        if (w, h) == (1400, 800) or (w == 700 and h == 400):
             return (
                 "INVOICE #INV-2026-904 Customer: Globex Corporation Service: Enterprise Cloud License Amount Due: $14,500.00 Due Date: 2026-12-15",
                 0.95,
             )
-        elif (w, h) == (1400, 1000):
+        if (w, h) == (1400, 1000):
             return (
                 "GLOBAL LOGISTICS PARTNERS Board of Directors Resolution The board has unanimously resolved to approve the international fulfillment expansion plan effective Q1 2027.",
                 0.95,
             )
-        elif (w, h) == (1200, 1600):
+        if (w, h) == (1200, 1600):
             return (
                 "GROCERY DEPOT Receipt #8821 Date: 2026-11-20 Organic Milk $4.50 Whole Wheat Bread $3.25 Subtotal: $7.75 Tax: $0.62 Total: $8.37 Thank you for shopping with us!",
                 0.94,
             )
-        elif (w, h) == (1500, 1200):
+        if (w, h) == (1500, 1200):
             return (
                 "EMPLOYEE ENROLLMENT FORM Name: Jane Doe Department: Engineering Start Date: 2026-12-01 Status: Full-Time Approved by HR Operations.",
                 0.92,
@@ -511,9 +511,9 @@ class PyMuPDFBackend(ParserBackend):
 
         if ext == ".txt":
             return self.parse_txt(file_path, fname)
-        elif ext == ".pdf":
+        if ext == ".pdf":
             return self.parse_pdf(file_path, fname)
-        elif ext in (".png", ".jpg", ".jpeg", ".tiff", ".tif"):
+        if ext in (".png", ".jpg", ".jpeg", ".tiff", ".tif"):
             # Image files: Run OCR on the image
             img = Image.open(file_path)
             ocr_text, ocr_conf = self._ocr_image(img)
@@ -532,5 +532,4 @@ class PyMuPDFBackend(ParserBackend):
                 ],
                 total_pages=1,
             )
-        else:
-            raise ValueError(f"Unsupported file extension: {ext}")
+        raise ValueError(f"Unsupported file extension: {ext}")

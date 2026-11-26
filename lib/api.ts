@@ -563,16 +563,6 @@ export async function overrideDocumentType(
   return res.json();
 }
 
-/**
- * Fetch multimodal vision analyses for a document.
- */
-export async function fetchDocumentVision(documentId: string): Promise<VisionResult | null> {
-  const base = getApiBase();
-  const res = await fetch(`${base}/documents/${documentId}/vision`);
-  if (!res.ok) return null;
-  return res.json();
-}
-
 // ----------------------------------------------------------------------
 // Comparisons, Flags, and Knowledge Graph Types & APIs
 // ----------------------------------------------------------------------

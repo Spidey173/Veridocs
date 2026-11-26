@@ -207,8 +207,8 @@ def evaluate_graph_dataset(contracts: List[Dict[str, Any]], set_name: str) -> Di
     edge_r = (edge_tp / max(edge_tp + edge_fn, 1)) * 100
     edge_f1 = (2 * edge_p * edge_r) / max(edge_p + edge_r, 1e-6)
 
-    print(f"| Metric | Result |")
-    print(f"| :--- | :---: |")
+    print("| Metric | Result |")
+    print("| :--- | :---: |")
     print(f"| **Entity Resolution Accuracy** | **{res_acc:.1f}%** |")
     print(f"| Relational Edge Precision | {edge_p:.1f}% |")
     print(f"| Relational Edge Recall | {edge_r:.1f}% |")

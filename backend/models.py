@@ -73,35 +73,6 @@ class UploadResponse(BaseModel):
     document_metadata: Optional[List[Dict[str, Any]]] = None
 
 
-class AsyncUploadResponse(BaseModel):
-    document_id: str
-    session_id: str
-    filename: str
-    status: str = "queued"
-    message: str
-
-
-class DocumentStatusResponse(BaseModel):
-    document_id: str
-    session_id: Optional[str] = None
-    filename: str
-    status: str
-    page_count: Optional[int] = 0
-    doc_type: Optional[str] = None
-    error: Optional[str] = None
-    created_at: Optional[float] = None
-    updated_at: Optional[float] = None
-
-
-class TableResponse(BaseModel):
-    id: str
-    document_id: str
-    page_number: int
-    markdown: str
-    json_data: Dict[str, Any] = Field(default_factory=dict, alias="json")
-    bbox: Optional[Dict[str, Any]] = None
-
-
 class SessionInfo(BaseModel):
     session_id: str
     created_at: float

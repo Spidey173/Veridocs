@@ -167,7 +167,7 @@ def extract_citations_from_answer(answer: str, source_chunks: List[Dict[str, Any
                     matched_chunk = chunk
                     matched_idx = i
                     break
-                elif not matched_chunk:
+                if not matched_chunk:
                     matched_chunk = chunk
                     matched_idx = i
 

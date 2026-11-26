@@ -283,8 +283,8 @@ def evaluate_retrieval_dataset(
     h_recall = (metrics["hybrid_rrf"]["hits_top5"] / n_q) * 100
     h_mrr = float(np.mean(metrics["hybrid_rrf"]["reciprocal_ranks"]))
 
-    print(f"| Strategy | Recall@5 | MRR |")
-    print(f"| :--- | :---: | :---: |")
+    print("| Strategy | Recall@5 | MRR |")
+    print("| :--- | :---: | :---: |")
     print(f"| Vector-Only | {v_recall:.1f}% | {v_mrr:.3f} |")
     print(f"| BM25/Sparse | {b_recall:.1f}% | {b_mrr:.3f} |")
     print(f"| **Hybrid RRF** | **{h_recall:.1f}%** | **{h_mrr:.3f}** |")
@@ -339,7 +339,6 @@ def run_retrieval_benchmark():
         "which",
         "does",
         "do",
-        "and",
     }
 
     # Split into 10 DEV queries and 10 HELD-OUT queries
@@ -356,8 +355,8 @@ def run_retrieval_benchmark():
     print("\n" + "=" * 80)
     print("FINAL SUMMARY COMPARISON (DEV vs HELD-OUT)")
     print("=" * 80)
-    print(f"Retrieval Strategy             | DEV Recall@5 / MRR | HELD-OUT Recall@5 / MRR |")
-    print(f"-------------------------------|--------------------|-------------------------|")
+    print("Retrieval Strategy             | DEV Recall@5 / MRR | HELD-OUT Recall@5 / MRR |")
+    print("-------------------------------|--------------------|-------------------------|")
     print(
         f"Vector-Only (Dense Cosine)     | {dev_results['vector_only']['recall@5']:.1f}% / {dev_results['vector_only']['mrr']:.3f}    | {heldout_results['vector_only']['recall@5']:.1f}% / {heldout_results['vector_only']['mrr']:.3f}       |"
     )

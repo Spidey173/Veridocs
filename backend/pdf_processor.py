@@ -41,6 +41,40 @@ def extract_text_from_file(file_input: Union[bytes, str, Path], filename: Option
             temp_path.unlink(missing_ok=True)
 
 
+def _build_text_chunk(
+    document_id: Optional[str],
+    document_name: Optional[str],
+    page_num: int,
+    full_content: str,
+    section_path: Optional[str],
+    extraction_method: str,
+    ocr_confidence: Optional[float],
+) -> Dict[str, Any]:
+    """Construct a normalized text-chunk dictionary for indexing and retrieval."""
+    source_name = document_name or "document"
+    return {
+        "document_id": document_id,
+        "source_file": source_name,
+        "filename": source_name,
+        "page": page_num,
+        "page_number": page_num,
+        "text": full_content,
+        "content": full_content,
+        "chunk_type": "text",
+        "section_path": section_path,
+        "extraction_method": extraction_method,
+        "ocr_confidence": ocr_confidence,
+        "metadata": {
+            "chunk_type": "text",
+            "page": page_num,
+            "source_file": source_name,
+            "section_path": section_path,
+            "extraction_method": extraction_method,
+            "ocr_confidence": ocr_confidence,
+        },
+    }
+
+
 def chunk_text(
     pages: List[Dict[str, Any]],
     chunk_size: int = 600,
@@ -106,33 +140,26 @@ def chunk_text(
             curr_len = 0
             curr_section: Optional[str] = None
 
-            def emit_block_chunk(lines_buf: List[str], sec: Optional[str]) -> None:
+            def emit_block_chunk(
+                lines_buf: List[str],
+                sec: Optional[str],
+                p_num: int = page_num,
+                ext_method: str = extraction_method,
+                ocr_conf: Optional[float] = ocr_confidence,
+            ) -> None:
                 if not lines_buf:
                     return
                 chunk_text_str = " ".join(lines_buf)
-                full_content = f"{doc_prefix}{chunk_text_str}"
                 all_chunks.append(
-                    {
-                        "document_id": document_id,
-                        "source_file": document_name or "document",
-                        "filename": document_name or "document",
-                        "page": page_num,
-                        "page_number": page_num,
-                        "text": full_content,
-                        "content": full_content,
-                        "chunk_type": "text",
-                        "section_path": sec,
-                        "extraction_method": extraction_method,
-                        "ocr_confidence": ocr_confidence,
-                        "metadata": {
-                            "chunk_type": "text",
-                            "page": page_num,
-                            "source_file": document_name or "document",
-                            "section_path": sec,
-                            "extraction_method": extraction_method,
-                            "ocr_confidence": ocr_confidence,
-                        },
-                    }
+                    _build_text_chunk(
+                        document_id=document_id,
+                        document_name=document_name,
+                        page_num=p_num,
+                        full_content=f"{doc_prefix}{chunk_text_str}",
+                        section_path=sec,
+                        extraction_method=ext_method,
+                        ocr_confidence=ocr_conf,
+                    )
                 )
 
             for blk in blocks:
@@ -190,29 +217,16 @@ def chunk_text(
             if (is_heading and curr_len > 250) or (curr_len + len(line) + 1 > chunk_size):
                 if current_lines:
                     chunk_text_str = " ".join(current_lines)
-                    full_content = f"{doc_prefix}{chunk_text_str}"
                     all_chunks.append(
-                        {
-                            "document_id": document_id,
-                            "source_file": document_name or "document",
-                            "filename": document_name or "document",
-                            "page": page_num,
-                            "page_number": page_num,
-                            "text": full_content,
-                            "content": full_content,
-                            "chunk_type": "text",
-                            "section_path": curr_section,
-                            "extraction_method": extraction_method,
-                            "ocr_confidence": ocr_confidence,
-                            "metadata": {
-                                "chunk_type": "text",
-                                "page": page_num,
-                                "source_file": document_name or "document",
-                                "section_path": curr_section,
-                                "extraction_method": extraction_method,
-                                "ocr_confidence": ocr_confidence,
-                            },
-                        }
+                        _build_text_chunk(
+                            document_id=document_id,
+                            document_name=document_name,
+                            page_num=page_num,
+                            full_content=f"{doc_prefix}{chunk_text_str}",
+                            section_path=curr_section,
+                            extraction_method=extraction_method,
+                            ocr_confidence=ocr_confidence,
+                        )
                     )
 
                     # Maintain word-boundary overlap
@@ -240,29 +254,16 @@ def chunk_text(
 
         if current_lines:
             chunk_text_str = " ".join(current_lines)
-            full_content = f"{doc_prefix}{chunk_text_str}"
             all_chunks.append(
-                {
-                    "document_id": document_id,
-                    "source_file": document_name or "document",
-                    "filename": document_name or "document",
-                    "page": page_num,
-                    "page_number": page_num,
-                    "text": full_content,
-                    "content": full_content,
-                    "chunk_type": "text",
-                    "section_path": curr_section,
-                    "extraction_method": extraction_method,
-                    "ocr_confidence": ocr_confidence,
-                    "metadata": {
-                        "chunk_type": "text",
-                        "page": page_num,
-                        "source_file": document_name or "document",
-                        "section_path": curr_section,
-                        "extraction_method": extraction_method,
-                        "ocr_confidence": ocr_confidence,
-                    },
-                }
+                _build_text_chunk(
+                    document_id=document_id,
+                    document_name=document_name,
+                    page_num=page_num,
+                    full_content=f"{doc_prefix}{chunk_text_str}",
+                    section_path=curr_section,
+                    extraction_method=extraction_method,
+                    ocr_confidence=ocr_confidence,
+                )
             )
 
     return all_chunks

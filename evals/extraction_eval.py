@@ -469,8 +469,8 @@ def evaluate_extraction_dataset(dataset_name: str, docs: List[Dict[str, Any]], e
     overall_v_ratio = (verified_quotes / max(total_quotes, 1)) * 100
     math_accuracy = (math_passed / max(math_tests, 1)) * 100
 
-    print(f"\n| Document ID | Expected Type | Predicted Type | Verified Ratio | Math Check |")
-    print(f"| :--- | :---: | :---: | :---: | :---: |")
+    print("\n| Document ID | Expected Type | Predicted Type | Verified Ratio | Math Check |")
+    print("| :--- | :---: | :---: | :---: | :---: |")
     for r in doc_results:
         print(
             f"| `{r['doc_id']}` | {r['expected_type']} | {r['pred_type']} | {r['verified_ratio'] * 100:.1f}% | {r['math_status']} |"
@@ -518,8 +518,8 @@ def run_extraction_evaluation():
     print("\n" + "=" * 80)
     print("FINAL SUMMARY COMPARISON (DEV vs HELD-OUT)")
     print("=" * 80)
-    print(f"Metric                         | DEV (N=5)      | HELD-OUT (N=5) |")
-    print(f"-------------------------------|----------------|----------------|")
+    print("Metric                         | DEV (N=5)      | HELD-OUT (N=5) |")
+    print("-------------------------------|----------------|----------------|")
     print(
         f"Doc Classification Accuracy    | {dev_results['type_accuracy']:.1f}%          | {heldout_results['type_accuracy']:.1f}%          |"
     )
