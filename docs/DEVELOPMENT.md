@@ -31,7 +31,7 @@ npm run dev:frontend
 ```bash
 make lint    # ruff check + ruff format --check + mypy backend + eslint + tsc --noEmit
 make format  # ruff format backend scripts evals
-make test    # 87 backend pytest tests (SQLite) + 19 frontend vitest tests
+make test    # 90 backend pytest tests (SQLite) + 19 frontend vitest tests
 make eval    # Run ingestion benchmark suite (evals/ingestion_eval.py)
 make build   # Production Next.js webpack build
 ```

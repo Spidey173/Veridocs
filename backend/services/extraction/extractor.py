@@ -125,6 +125,13 @@ class SchemaExtractor:
         if not extracted_data:
             extracted_data = self._heuristic_extract(doc_type, pages, tables)
 
+        # Unwrap nested single-key wrappers emitted by some LLMs (e.g., {"other": {"figure_captions": [...]}})
+        if isinstance(extracted_data, dict) and len(extracted_data) == 1:
+            only_key, only_val = next(iter(extracted_data.items()))
+            if isinstance(only_val, dict) and "value" not in only_val and "quote" not in only_val:
+                if only_key.lower() in (doc_type.lower(), "other", "fields", "data", "result"):
+                    extracted_data = only_val
+
         if doc_type == "contract" and isinstance(extracted_data.get("deadlines"), dict):
             d_obj = extracted_data["deadlines"]
             if isinstance(d_obj.get("value"), list):
@@ -132,13 +139,26 @@ class SchemaExtractor:
             else:
                 extracted_data["deadlines"] = [d_obj] if d_obj.get("description") or d_obj.get("quote") else []
 
-        # Normalize scalar/list entries so FieldsViewer never drops raw LLM values
+        # Normalize scalar/list/nested-dict entries so FieldsViewer never drops raw LLM values
         for key in list(extracted_data.keys()):
             val = extracted_data[key]
             if val is None:
                 continue
             if isinstance(val, (str, int, float, bool)):
                 extracted_data[key] = {"value": val, "page": 1, "quote": "", "confidence": 0.75}
+            elif isinstance(val, dict) and "value" not in val and "quote" not in val:
+                if len(val) == 1 and isinstance(next(iter(val.values())), list):
+                    inner_list = next(iter(val.values()))
+                    extracted_data[key] = [
+                        item
+                        if isinstance(item, dict)
+                        else {"value": str(item), "page": 1, "quote": "", "confidence": 0.75}
+                        for item in inner_list
+                        if item is not None
+                    ]
+                else:
+                    summary_val = "; ".join(f"{k}: {v}" for k, v in val.items() if v is not None)
+                    extracted_data[key] = {"value": summary_val, "page": 1, "quote": "", "confidence": 0.75}
             elif isinstance(val, list):
                 norm_list = []
                 for item in val:

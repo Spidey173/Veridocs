@@ -21,6 +21,7 @@ if _backend_dir not in sys.path:
 from core.config import get_settings, get_model_registry
 from core import database
 from services.pdf_processor import extract_text_from_file, chunk_text
+from services.tasks import run_document_enrichment
 from api import documents, query, system, comparisons, graph, analytics
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
@@ -28,10 +29,20 @@ logger = logging.getLogger("veridocs")
 
 
 def seed_demo_session_if_needed():
-    """Ensure sample_agreement.pdf is indexed into SQLite for instant showcase."""
+    """Ensure sample_agreement.pdf is indexed with document enrichment for instant showcase."""
     try:
+        settings = get_settings()
+        sample_path = Path(__file__).resolve().parent / "public" / "sample_agreement.pdf"
+        if not sample_path.exists():
+            sample_path = Path(__file__).resolve().parent.parent / "public" / "sample_agreement.pdf"
+        if not sample_path.exists():
+            sample_path = settings.UPLOAD_DIR / "sample_agreement.pdf"
+
         session = database.get_session("demo-session")
-        if session and session["chunk_count"] > 0:
+        has_chunks = bool(session and session["chunk_count"] > 0)
+        has_docs = bool(session and session.get("documents"))
+
+        if has_chunks:
             if not session.get("suggested_questions"):
                 database.save_session(
                     "demo-session",
@@ -42,39 +53,61 @@ def seed_demo_session_if_needed():
                         "What data protection and encryption standards are required?",
                     ],
                 )
-            return
-
-        settings = get_settings()
-        sample_path = Path(__file__).resolve().parent / "public" / "sample_agreement.pdf"
-        if not sample_path.exists():
-            sample_path = Path(__file__).resolve().parent.parent / "public" / "sample_agreement.pdf"
-        if not sample_path.exists():
-            sample_path = settings.UPLOAD_DIR / "sample_agreement.pdf"
+            if has_docs or not sample_path.exists():
+                return
 
         if sample_path.exists():
             logger.info("Indexing sample_agreement.pdf into demo-session...")
+            doc_rec = database.create_document(
+                filename="sample_agreement.pdf",
+                mime_type="application/pdf",
+                session_id="demo-session",
+                status="parsing",
+            )
+            doc_id = doc_rec["id"]
+
             pages = extract_text_from_file(sample_path, filename="sample_agreement.pdf")
+            database.save_document_pages(doc_id, pages)
+
             chunks = chunk_text(
                 pages,
                 chunk_size=settings.CHUNK_SIZE,
                 chunk_overlap=settings.CHUNK_OVERLAP,
                 document_name="sample_agreement.pdf",
+                document_id=doc_id,
             )
 
-            reg = get_model_registry()
-            chunk_texts = [c["text"] for c in chunks]
-            embeddings = list(reg.embedding_model.embed(chunk_texts))
-
-            database.save_session(
-                "demo-session",
-                ["sample_agreement.pdf"],
-                suggested_questions=[
-                    "What are the payment terms in this agreement?",
-                    "What is the limitation of liability and uptime SLA?",
-                    "What data protection and encryption standards are required?",
-                ],
+            run_document_enrichment(
+                document_id=doc_id,
+                pages_data=pages,
+                chunks=chunks,
+                filename="sample_agreement.pdf",
             )
-            database.save_chunks("demo-session", chunks, embeddings)
+            database.update_document_status(doc_id, status="ready", page_count=len(pages))
+
+            if not has_chunks:
+                reg = get_model_registry()
+                chunk_texts = [c["text"] for c in chunks]
+                embeddings = list(reg.embedding_model.embed(chunk_texts))
+
+                database.save_session(
+                    "demo-session",
+                    ["sample_agreement.pdf"],
+                    suggested_questions=[
+                        "What are the payment terms in this agreement?",
+                        "What is the limitation of liability and uptime SLA?",
+                        "What data protection and encryption standards are required?",
+                    ],
+                )
+                database.save_chunks("demo-session", chunks, embeddings, document_id=doc_id)
+            else:
+                from models.orm import Chunk
+
+                with database.get_db() as db:
+                    db.query(Chunk).filter(
+                        Chunk.session_id == "demo-session",
+                        Chunk.document_id.is_(None),
+                    ).update({"document_id": doc_id}, synchronize_session=False)
 
             dest = settings.UPLOAD_DIR / "demo-session_sample_agreement.pdf"
             if not dest.exists():

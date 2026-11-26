@@ -23,6 +23,7 @@ import {
   uploadDocumentAsync,
   subscribeDocumentStatus,
   deleteDocument,
+  getSessionInfo,
   fetchDocumentTables,
   fetchDocumentEntities,
   fetchDocumentExtraction,
@@ -87,6 +88,36 @@ export default function FileManager() {
   const activeFile = files.find((f) => f.name === activeDocumentName) || files[0];
   const activeDocId = activeFile?.documentId;
   const currentTables: ExtractedTable[] = (activeDocId && documentTables[activeDocId]) || [];
+
+  // Hydrate missing documentId/status/doc_type for legacy DropZone or restored sessions
+  useEffect(() => {
+    if (!sessionId || isUploading || files.length === 0) return;
+    if (!files.some((f) => !f.documentId || !f.status)) return;
+
+    let cancelled = false;
+    getSessionInfo(sessionId)
+      .then((info) => {
+        if (cancelled || !info.documents || info.documents.length === 0) return;
+        const current = useAppStore.getState().files;
+        for (const docMeta of info.documents) {
+          const existing = current.find((f) => f.name === docMeta.filename);
+          const resolvedId = docMeta.document_id || docMeta.id;
+          if (existing && (!existing.documentId || !existing.status)) {
+            updateFile(docMeta.filename, {
+              documentId: resolvedId,
+              status: docMeta.status || "ready",
+              pages: docMeta.page_count ?? existing.pages,
+              doc_type: docMeta.doc_type ?? existing.doc_type,
+            });
+          }
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId, files, isUploading, updateFile]);
 
   // Fetch tables, entities, or fields when switching tabs or selecting document
   useEffect(() => {

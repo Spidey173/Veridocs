@@ -448,3 +448,29 @@ def test_nli_range_and_derived_arithmetic_not_contradicted():
 
     res2 = check_citations("For 97.5% uptime, the customer receives a 25% credit of monthly billing [2].", chunks)
     assert not res2["has_contradiction_warning"]
+
+
+def test_sync_upload_runs_enrichment_and_returns_session_documents(test_client: TestClient, sample_txt_bytes: bytes):
+    """Sync /api/upload runs Stage 5 enrichment and returns document_id in upload and session metadata."""
+    files = [("files", ("master_agreement.txt", sample_txt_bytes, "text/plain"))]
+    res = test_client.post("/api/upload", files=files)
+    assert res.status_code == 200
+    data = res.json()
+    meta = (data.get("document_metadata") or [])[0]
+    doc_id = meta["document_id"]
+    assert doc_id
+    assert meta["status"] == "ready"
+    assert meta["doc_type"]
+
+    sess_res = test_client.get(f"/api/sessions/{data['session_id']}")
+    assert sess_res.status_code == 200
+    sess_docs = sess_res.json().get("documents") or []
+    assert any(d["document_id"] == doc_id for d in sess_docs)
+
+    ext_res = test_client.get(f"/documents/{doc_id}/extraction")
+    assert ext_res.status_code == 200
+    assert ext_res.json()["fields"]
+
+    graph_res = test_client.get(f"/documents/{doc_id}/graph")
+    assert graph_res.status_code == 200
+    assert graph_res.json()["total_nodes"] >= 2

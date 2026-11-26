@@ -33,13 +33,21 @@ export default function DropZone() {
     try {
       const info = await getSessionInfo("demo-session");
       if (info && info.file_names && info.file_names.length > 0) {
+        const docsByName = new Map((info.documents || []).map((d) => [d.filename, d]));
         setSession(
           "demo-session",
-          info.file_names.map((name) => ({
-            name,
-            size: 1150,
-            type: name.endsWith(".pdf") ? "application/pdf" : "text/plain",
-          })),
+          info.file_names.map((name) => {
+            const meta = docsByName.get(name);
+            return {
+              name,
+              size: 1150,
+              type: name.endsWith(".pdf") ? "application/pdf" : "text/plain",
+              documentId: meta?.document_id || meta?.id,
+              status: meta?.status || "ready",
+              pages: meta?.page_count,
+              doc_type: meta?.doc_type ?? undefined,
+            };
+          }),
           info.suggested_questions
         );
       } else {
@@ -78,11 +86,19 @@ export default function DropZone() {
           (progress) => setUploadProgress(progress)
         );
 
-        const files: UploadedFile[] = filesToUpload.map((f) => ({
-          name: f.name,
-          size: f.size,
-          type: f.type,
-        }));
+        const metaByName = new Map((result.document_metadata || []).map((m) => [m.filename, m]));
+        const files: UploadedFile[] = filesToUpload.map((f, idx) => {
+          const meta = metaByName.get(f.name) || result.document_metadata?.[idx];
+          return {
+            name: f.name,
+            size: f.size,
+            type: f.type,
+            documentId: meta?.document_id,
+            pages: meta?.num_pages,
+            doc_type: meta?.doc_type,
+            status: (meta?.status as UploadedFile["status"]) || "ready",
+          };
+        });
 
         setSession(result.session_id, files, result.suggested_questions);
         setUploading(false);

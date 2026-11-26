@@ -79,6 +79,7 @@ class SessionInfo(BaseModel):
     file_names: List[str]
     chunk_count: int
     suggested_questions: List[str] = []
+    documents: List[Dict[str, Any]] = []
 
 
 class HealthResponse(BaseModel):

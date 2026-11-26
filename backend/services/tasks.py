@@ -22,6 +22,74 @@ from services.extraction.extractor import SchemaExtractor
 logger = logging.getLogger(__name__)
 
 
+def run_document_enrichment(
+    document_id: str,
+    pages_data: List[Dict[str, Any]],
+    chunks: List[Dict[str, Any]],
+    filename: str,
+    vision_outputs: Optional[List[Dict[str, Any]]] = None,
+    pdf_metadata: Optional[Dict[str, Any]] = None,
+    tables_data: Optional[List[Dict[str, Any]]] = None,
+) -> tuple[str, float]:
+    """Run classification, NER, schema extraction, anomaly flags, and graph build for a document."""
+    settings = get_settings()
+    doc_type, doc_conf = "other", 0.6
+    try:
+        doc_type, doc_conf = classify_document(pages_data, filename=filename)
+        database.update_document_classification(document_id, doc_type=doc_type, confidence=doc_conf)
+
+        if settings.NER_ENABLED:
+            extractor = EntityExtractor()
+            entities = extractor.extract_and_dedupe_document(document_id, chunks)
+            if entities:
+                database.save_entities(document_id, entities)
+                logger.info(f"Saved {len(entities)} extracted entities for doc {document_id}")
+
+        if settings.EXTRACTION_ENABLED:
+            schema_extractor = SchemaExtractor()
+            ext_res = schema_extractor.extract(
+                document_id=document_id,
+                doc_type=doc_type,
+                pages=pages_data,
+                tables=tables_data,
+                vision_outputs=vision_outputs,
+            )
+            database.save_extraction(
+                document_id=document_id,
+                schema_type=doc_type,
+                json_data=ext_res["fields"],
+                verified_ratio=ext_res["verified_ratio"],
+            )
+            logger.info(
+                f"Structured extraction completed for doc {document_id} ({doc_type}, verified ratio: {ext_res['verified_ratio']})"
+            )
+
+        if settings.FLAGS_ENABLED:
+            try:
+                with database.get_db() as db:
+                    from services.flags.checker import FlagCheckerService
+
+                    flag_service = FlagCheckerService(db)
+                    flag_service.run_all_checks(document_id, pdf_metadata=pdf_metadata)
+                    logger.info(f"Anomaly flag analysis completed for doc {document_id}")
+            except Exception as ef:
+                logger.warning(f"Anomaly flag checking failed for {document_id}: {ef}")
+
+        try:
+            with database.get_db() as db:
+                from services.graph.builder import KnowledgeGraphBuilder
+
+                graph_builder = KnowledgeGraphBuilder(db)
+                graph_builder.build_for_document(document_id)
+                logger.info(f"Knowledge graph constructed for doc {document_id}")
+        except Exception as eg:
+            logger.warning(f"Knowledge graph construction failed for {document_id}: {eg}")
+    except Exception as e:
+        logger.warning(f"Classification and extraction stage skipped for {document_id}: {e}")
+
+    return doc_type, doc_conf
+
+
 def process_document_pipeline(document_id: str, file_path_str: str, session_id: Optional[str] = None) -> Dict[str, Any]:
     """
     Execute end-to-end ingestion pipeline:
@@ -152,63 +220,15 @@ def process_document_pipeline(document_id: str, file_path_str: str, session_id: 
 
         # Stage 5: Classification, Entities, and Structured Extraction
         transition("extraction", "Extracting document type, named entities, and verified structured schema")
-        doc_type, doc_conf = "other", 0.6
-        try:
-            doc_type, doc_conf = classify_document(pages_data, filename=filename)
-            database.update_document_classification(document_id, doc_type=doc_type, confidence=doc_conf)
-
-            # Entity extraction
-            if settings.NER_ENABLED:
-                extractor = EntityExtractor()
-                entities = extractor.extract_and_dedupe_document(document_id, chunks)
-                if entities:
-                    database.save_entities(document_id, entities)
-                    logger.info(f"Saved {len(entities)} extracted entities for doc {document_id}")
-
-            # Structured schema extraction
-            if settings.EXTRACTION_ENABLED:
-                schema_extractor = SchemaExtractor()
-                ext_res = schema_extractor.extract(
-                    document_id=document_id,
-                    doc_type=doc_type,
-                    pages=pages_data,
-                    tables=tables_data,
-                    vision_outputs=vision_outputs,
-                )
-                database.save_extraction(
-                    document_id=document_id,
-                    schema_type=doc_type,
-                    json_data=ext_res["fields"],
-                    verified_ratio=ext_res["verified_ratio"],
-                )
-                logger.info(
-                    f"Structured extraction completed for doc {document_id} ({doc_type}, verified ratio: {ext_res['verified_ratio']})"
-                )
-
-            # Anomaly and risk flags (heuristic signals for human review)
-            if settings.FLAGS_ENABLED:
-                try:
-                    with database.get_db() as db:
-                        from services.flags.checker import FlagCheckerService
-
-                        flag_service = FlagCheckerService(db)
-                        flag_service.run_all_checks(document_id, pdf_metadata=parsed.metadata)
-                        logger.info(f"Anomaly flag analysis completed for doc {document_id}")
-                except Exception as ef:
-                    logger.warning(f"Anomaly flag checking failed for {document_id}: {ef}")
-
-            # Knowledge graph construction
-            try:
-                with database.get_db() as db:
-                    from services.graph.builder import KnowledgeGraphBuilder
-
-                    graph_builder = KnowledgeGraphBuilder(db)
-                    graph_builder.build_for_document(document_id)
-                    logger.info(f"Knowledge graph constructed for doc {document_id}")
-            except Exception as eg:
-                logger.warning(f"Knowledge graph construction failed for {document_id}: {eg}")
-        except Exception as e:
-            logger.warning(f"Classification and extraction stage skipped for {document_id}: {e}")
+        run_document_enrichment(
+            document_id=document_id,
+            pages_data=pages_data,
+            chunks=chunks,
+            filename=filename,
+            vision_outputs=vision_outputs,
+            pdf_metadata=parsed.metadata,
+            tables_data=tables_data,
+        )
 
         # Stage 6: Embedding
         transition("embedding", f"Computing dense vector embeddings for {len(chunks)} chunks")

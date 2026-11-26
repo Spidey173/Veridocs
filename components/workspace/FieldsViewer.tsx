@@ -13,7 +13,12 @@ import {
   Download,
   Loader2,
 } from "lucide-react";
-import { updateDocumentExtraction, overrideDocumentType, type ExtractionResult } from "@/lib/api";
+import {
+  updateDocumentExtraction,
+  overrideDocumentType,
+  fetchDocumentGraph,
+  type ExtractionResult,
+} from "@/lib/api";
 
 interface Props {
   documentId: string;
@@ -22,7 +27,14 @@ interface Props {
 }
 
 export default function FieldsViewer({ documentId, extraction, currentDocType }: Props) {
-  const { setCurrentPage, updateExtractionUserEdit, setDocumentExtraction, updateFile, activeDocumentName } = useAppStore();
+  const {
+    setCurrentPage,
+    updateExtractionUserEdit,
+    setDocumentExtraction,
+    setDocumentGraph,
+    updateFile,
+    activeDocumentName,
+  } = useAppStore();
   const [editingField, setEditingField] = useState<string | null>(null);
   const [editValue, setEditValue] = useState<string>("");
   const [isSaving, setIsSaving] = useState(false);
@@ -52,6 +64,9 @@ export default function FieldsViewer({ documentId, extraction, currentDocType }:
       if (res.extraction) {
         setDocumentExtraction(documentId, res.extraction);
       }
+      fetchDocumentGraph(documentId, 50)
+        .then((graph) => setDocumentGraph(documentId, graph))
+        .catch(() => {});
       setStatusNote(`Re-extracted as ${newType.replace("_", " ")}`);
     } catch (e) {
       setTypeError(e instanceof Error ? e.message : "Failed to switch document type");
@@ -216,12 +231,37 @@ export default function FieldsViewer({ documentId, extraction, currentDocType }:
             );
           }
 
+          const rawRecord = fieldData as unknown as Record<string, unknown>;
+          let resolvedFieldData = fieldData;
+          if (!("value" in rawRecord) && !("quote" in rawRecord)) {
+            const entries = Object.entries(rawRecord);
+            if (entries.length === 1 && Array.isArray(entries[0][1])) {
+              resolvedFieldData = {
+                value: entries[0][1]
+                  .map((x) => (typeof x === "object" && x !== null && "value" in x ? String((x as { value: unknown }).value) : JSON.stringify(x)))
+                  .join("; "),
+                page: 1,
+                quote: "",
+                confidence: 0.75,
+                verified: false,
+              };
+            } else {
+              resolvedFieldData = {
+                value: entries.map(([k, v]) => `${k.replace(/_/g, " ")}: ${typeof v === "object" ? JSON.stringify(v) : String(v)}`).join(" · "),
+                page: 1,
+                quote: "",
+                confidence: 0.75,
+                verified: false,
+              };
+            }
+          }
+
           const hasUserEdit = userEdits[fieldName] !== undefined;
-          const displayValue = hasUserEdit ? userEdits[fieldName] : fieldData.value;
-          const isVerified = Boolean(fieldData.verified);
-          const hasMathMismatch = Boolean(fieldData.math_mismatch);
-          const quote = fieldData.quote || "";
-          const pageNum = fieldData.page || 1;
+          const displayValue = hasUserEdit ? userEdits[fieldName] : resolvedFieldData.value;
+          const isVerified = Boolean(resolvedFieldData.verified);
+          const hasMathMismatch = Boolean(resolvedFieldData.math_mismatch);
+          const quote = resolvedFieldData.quote || "";
+          const pageNum = resolvedFieldData.page || 1;
 
           return (
             <div

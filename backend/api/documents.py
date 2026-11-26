@@ -25,7 +25,7 @@ from services.ingestion.docx_backend import find_libreoffice_bin
 from core.rate_limiter import check_rate_limit
 from core.queue_service import enqueue_task, subscribe_status_events
 from core.sse import format_sse, sse_response
-from services.tasks import process_document_pipeline, process_summary_task
+from services.tasks import process_document_pipeline, process_summary_task, run_document_enrichment
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["documents"])
@@ -349,21 +349,16 @@ async def override_document_type(document_id: str, payload: Dict[str, Any] = Bod
     # Re-run structured schema extraction & knowledge graph for the new document type
     updated_extraction = None
     try:
-        from models.orm import DocumentPage
+        from models.orm import Page
         from services.extraction.extractor import SchemaExtractor
         from services.graph.builder import KnowledgeGraphBuilder
 
         with database.get_db() as db:
-            page_rows = (
-                db.query(DocumentPage)
-                .filter(DocumentPage.document_id == document_id)
-                .order_by(DocumentPage.page_number)
-                .all()
-            )
+            page_rows = db.query(Page).filter(Page.document_id == document_id).order_by(Page.page_number).all()
             pages_payload = [{"page_number": p.page_number, "text": p.text or ""} for p in page_rows]
 
         if pages_payload:
-            tables = database.get_tables(document_id)
+            tables = database.get_document_tables(document_id)
             ext_res = SchemaExtractor().extract(
                 document_id=document_id, doc_type=new_type, pages=pages_payload, tables=tables
             )
@@ -724,6 +719,13 @@ async def upload_documents(
             )
 
             if chunks:
+                doc_type, _doc_conf = run_document_enrichment(
+                    document_id=doc_id,
+                    pages_data=pages,
+                    chunks=chunks,
+                    filename=filename,
+                    tables_data=tables_to_save,
+                )
                 all_chunks.extend(chunks)
                 processed_files += 1
                 saved_file_names.append(filename)
@@ -733,6 +735,8 @@ async def upload_documents(
                         "file_size_bytes": total_read,
                         "num_pages": len(pages),
                         "document_id": doc_id,
+                        "doc_type": doc_type,
+                        "status": "ready",
                     }
                 )
                 database.update_document_status(doc_id, status="ready", page_count=len(pages))
@@ -871,6 +875,7 @@ async def get_session_info(session_id: str):
         file_names=session["file_names"],
         chunk_count=session["chunk_count"],
         suggested_questions=session.get("suggested_questions", []),
+        documents=session.get("documents", []),
     )
 
 

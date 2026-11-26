@@ -157,6 +157,15 @@ def test_document_routes_for_extraction_and_entities(test_client: TestClient):
         session_id="test-session-extract",
     )
     doc_id = doc["id"]
+    database.save_document_pages(
+        doc_id,
+        [
+            {
+                "page_number": 1,
+                "text": "This Master Agreement between Acme Corp and Beta Inc is effective January 1, 2024.",
+            }
+        ],
+    )
 
     # Test GET entities
     ent_res = test_client.get(f"/api/documents/{doc_id}/entities")
@@ -167,10 +176,12 @@ def test_document_routes_for_extraction_and_entities(test_client: TestClient):
     ext_res = test_client.get(f"/api/documents/{doc_id}/extraction")
     assert ext_res.status_code == 200
 
-    # Test PATCH document type
+    # Test PATCH document type re-runs extraction using Page ORM rows
     patch_res = test_client.patch(f"/api/documents/{doc_id}/type", json={"doc_type": "contract"})
     assert patch_res.status_code == 200
     assert patch_res.json()["doc_type"] == "contract"
+    assert patch_res.json()["extraction"] is not None
+    assert patch_res.json()["extraction"]["schema_type"] == "contract"
 
     # Test PUT extraction (saving user corrections)
     put_res = test_client.put(
@@ -196,3 +207,36 @@ def test_document_routes_for_extraction_and_entities(test_client: TestClient):
     data = get_updated.json()
     assert data["schema_type"] == "contract"
     assert "parties" in data["user_edits"]
+
+
+def test_schema_extractor_unwraps_nested_wrapper_and_figure_entities(monkeypatch):
+    """SchemaExtractor unwraps {doc_type: {...}} wrappers and EntityExtractor captures captioned figures."""
+    from services.extraction.extractor import SchemaExtractor
+
+    extractor = SchemaExtractor()
+    monkeypatch.setattr(extractor.settings, "is_llm_configured", lambda: True)
+    monkeypatch.setattr(
+        extractor,
+        "_llm_extract",
+        lambda *a, **kw: {
+            "other": {
+                "figure_captions": [
+                    {
+                        "value": "Figure 1: Glass PTx Apparatus",
+                        "page": 3,
+                        "quote": "Figure 1: Glass PTx Apparatus",
+                        "confidence": 0.99,
+                    }
+                ]
+            }
+        },
+    )
+
+    pages = [{"page_number": 3, "text": "Apparatus Figure\nFigure 1: Glass PTx Apparatus\nClear labels"}]
+    out = extractor.extract("doc-fig", "other", pages)
+    assert "other" not in out["fields"]
+    assert "figure_captions" in out["fields"]
+    assert out["verified_ratio"] == 1.0
+
+    ner = EntityExtractor().extract_from_chunk(pages[0]["text"], page_number=3, chunk_id="c1")
+    assert any("Figure 1: Glass PTx Apparatus" in e["text"] for e in ner)

@@ -340,6 +340,27 @@ class EntityExtractor:
                         }
                     )
 
+        # 9. Captioned Figures & Tables (for technical reports, slide decks, and research PDFs)
+        fig_tbl_matches = re.finditer(
+            r"\b((?:Figure|Fig\.|Table)\s+\d+(?:\.\d+)?[:.]\s*[A-Za-z0-9][^\n.;]{2,70})",
+            text,
+        )
+        for m in fig_tbl_matches:
+            raw = " ".join(m.group(1).split()).strip()
+            extracted.append(
+                {
+                    "document_id": document_id,
+                    "page_number": page_number,
+                    "chunk_id": chunk_id,
+                    "label": "term",
+                    "text": raw,
+                    "normalized": raw,
+                    "start_offset": m.start(1),
+                    "end_offset": m.end(1),
+                    "score": 0.88,
+                }
+            )
+
         return extracted
 
     def extract_and_dedupe_document(self, document_id: str, chunks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:

@@ -80,9 +80,21 @@ export default function WorkspaceHeader() {
     if (docGroup.session_id && docGroup.session_id !== sessionId) {
       try {
         const info = await getSessionInfo(docGroup.session_id);
+        const docsByName = new Map((info.documents || []).map((d) => [d.filename, d]));
         setSession(
           docGroup.session_id,
-          info.file_names.map((name) => ({ name, size: 0, type: "" })),
+          info.file_names.map((name) => {
+            const meta = docsByName.get(name);
+            return {
+              name,
+              size: 0,
+              type: "",
+              documentId: meta?.document_id || meta?.id,
+              status: meta?.status || "ready",
+              pages: meta?.page_count,
+              doc_type: meta?.doc_type ?? undefined,
+            };
+          }),
           info.suggested_questions
         );
       } catch {

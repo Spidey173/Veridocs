@@ -196,19 +196,26 @@ def save_session(session_id: str, file_names: List[str], suggested_questions: Op
 
 
 def get_session(session_id: str) -> Optional[Dict[str, Any]]:
-    """Retrieve session metadata, chunk count, and suggestions."""
+    """Retrieve session metadata, chunk count, documents, and suggestions."""
     with get_db() as db:
         sess = db.get(SessionModel, session_id)
         if not sess:
             return None
 
         chunk_count = db.query(Chunk).filter(Chunk.session_id == session_id).count()
+        docs = db.query(Document).filter(Document.session_id == session_id).order_by(Document.created_at.asc()).all()
+        doc_items = []
+        for d in docs:
+            d_dict = d.to_dict()
+            d_dict["document_id"] = d.id
+            doc_items.append(d_dict)
         return {
             "session_id": sess.session_id,
             "created_at": sess.created_at,
             "file_names": sess.file_names or [],
             "chunk_count": chunk_count,
             "suggested_questions": sess.suggested_questions or [],
+            "documents": doc_items,
         }
 
 
@@ -577,8 +584,9 @@ def update_document_classification(
 
 
 def save_entities(document_id: str, entities_list: List[Dict[str, Any]]):
-    """Save normalized named entities extracted from document chunks."""
+    """Save normalized named entities extracted from document chunks, replacing prior entries."""
     with get_db() as db:
+        db.query(Entity).filter(Entity.document_id == document_id).delete(synchronize_session=False)
         for ent in entities_list:
             e = Entity(
                 document_id=document_id,

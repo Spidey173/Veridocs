@@ -137,6 +137,8 @@ export interface UploadResponse {
     file_size_bytes: number;
     num_pages: number;
     document_id?: string;
+    doc_type?: string;
+    status?: string;
   }>;
 }
 
@@ -163,12 +165,23 @@ export interface ExtractedTable {
   bbox?: Record<string, number>;
 }
 
+export interface SessionDocumentInfo {
+  id?: string;
+  document_id?: string;
+  filename: string;
+  status?: DocumentStatus["status"];
+  doc_type?: string | null;
+  page_count?: number;
+  doc_type_confidence?: number | null;
+}
+
 export interface SessionInfo {
   session_id: string;
   created_at: number;
   file_names: string[];
   chunk_count: number;
   suggested_questions?: string[];
+  documents?: SessionDocumentInfo[];
 }
 
 export interface HealthStatus {

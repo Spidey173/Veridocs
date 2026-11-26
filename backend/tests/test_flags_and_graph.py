@@ -321,3 +321,37 @@ def test_graph_qa_router_and_strategy(test_client):
         assert len(chunks) >= 1
         assert "Knowledge Graph Fact" in chunks[0]["text"]
         assert "PAYS" in chunks[0]["text"]
+
+
+def test_knowledge_graph_supports_list_parties_customer_name_and_tables():
+    """KnowledgeGraphBuilder connects list parties, invoice customer_name, and extracted Table rows."""
+    from models.orm import Table
+
+    with database.get_db() as db:
+        doc = Document(filename="invoice_and_table.pdf", status="ready")
+        db.add(doc)
+        db.commit()
+        db.refresh(doc)
+
+        db.add(Page(document_id=doc.id, page_number=1, text="Customer: Globex Corp Total: $2500.00 Table 1"))
+        db.add(Table(document_id=doc.id, page_number=1, markdown="| Item | Total |\n| Pro | $2500 |", table_json={}))
+        db.add(
+            Extraction(
+                document_id=doc.id,
+                schema_type="invoice",
+                json_data={
+                    "parties": [{"value": "Globex Corp", "page": 1, "quote": "Globex Corp"}],
+                    "vendor": {"value": "Acme Cloud", "page": 1, "quote": ""},
+                    "customer_name": {"value": "Globex Corp", "page": 1, "quote": "Customer: Globex Corp"},
+                    "total": {"value": 2500.0, "page": 1, "quote": "Total: $2500.00"},
+                },
+                verified_ratio=1.0,
+            )
+        )
+        db.commit()
+
+        graph = KnowledgeGraphBuilder(db).build_for_document(doc.id)
+        relations = {e["relation"] for e in graph["edges"]}
+        assert "PARTY_TO" in relations
+        assert "PAYS" in relations
+        assert "CONTAINS_TABLE" in relations

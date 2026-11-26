@@ -116,44 +116,52 @@ class KnowledgeGraphBuilder:
                 page_text=p_text,
             )
 
-        # 4. Process Structured Extractions (Parties, Payment Obligations, Signatures)
+        # 4. Process Structured Extractions (Parties, Payment Obligations, Signatures, Resumes, Papers, General)
         ext_record = self.db.query(Extraction).filter(Extraction.document_id == document_id).first()
         if ext_record and ext_record.json_data:
             fields = ext_record.json_data
 
-            # (a) Contract / Invoice Parties
+            # (a) Contract / Invoice Parties (supports both {value: [...]} and [{value, page, quote}])
             parties_entry = fields.get("parties")
             if isinstance(parties_entry, dict) and "value" in parties_entry:
                 parties_list = parties_entry.get("value") or []
                 p_quote = parties_entry.get("quote", "")
                 p_page = parties_entry.get("page", 1)
                 p_text = pages.get(p_page, "")
-
-                party_nodes = []
                 for p_name in parties_list:
-                    p_id, p_canon, _ = self.resolver.resolve_entity(str(p_name), "Party", existing_db_nodes)
-                    p_node = self._get_or_create_node(p_id, "Party", str(p_name), p_canon, doc.id)
-                    party_nodes.append(p_node)
-
-                    # Edge: Party -> PARTY_TO -> Document
+                    p_str = str(p_name.get("value") if isinstance(p_name, dict) else p_name).strip()
+                    if not p_str:
+                        continue
+                    p_id, p_canon, _ = self.resolver.resolve_entity(p_str, "Party", existing_db_nodes)
+                    p_node = self._get_or_create_node(p_id, "Party", p_str, p_canon, doc.id)
                     self._create_edge(
                         source_id=p_node.id,
                         target_id=doc_node_id,
                         relation="PARTY_TO",
                         document_id=doc.id,
                         page_number=p_page,
-                        quote=p_quote or str(p_name),
+                        quote=p_quote or p_str,
                         page_text=p_text,
                     )
+            elif isinstance(parties_entry, list):
+                self._add_schema_list_nodes(
+                    parties_entry,
+                    rel_name="PARTY_TO",
+                    node_lbl="Party",
+                    doc=doc,
+                    doc_node_id=doc_node_id,
+                    pages=pages,
+                    existing_db_nodes=existing_db_nodes,
+                )
 
             # (b) Vendor / Customer relationships & Payment Obligations
             vendor_entry = fields.get("vendor") or {}
-            buyer_entry = fields.get("buyer") or fields.get("customer") or {}
+            buyer_entry = fields.get("buyer") or fields.get("customer") or fields.get("customer_name") or {}
             total_entry = fields.get("total") or {}
 
-            vend_name = vendor_entry.get("value")
-            buyer_name = buyer_entry.get("value")
-            total_val = total_entry.get("value")
+            vend_name = vendor_entry.get("value") if isinstance(vendor_entry, dict) else vendor_entry
+            buyer_name = buyer_entry.get("value") if isinstance(buyer_entry, dict) else buyer_entry
+            total_val = total_entry.get("value") if isinstance(total_entry, dict) else total_entry
 
             if vend_name and buyer_name:
                 v_id, v_canon, _ = self.resolver.resolve_entity(str(vend_name), "Organization", existing_db_nodes)
@@ -163,25 +171,40 @@ class KnowledgeGraphBuilder:
                 b_node = self._get_or_create_node(b_id, "Organization", str(buyer_name), b_canon, doc.id)
 
                 quote_pays = f"Customer: {buyer_name} pays Vendor: {vend_name}"
-                p_num = total_entry.get("page", 1)
+                p_num = total_entry.get("page", 1) if isinstance(total_entry, dict) else 1
                 p_text = pages.get(p_num, "")
 
                 if total_val:
                     quote_pays += f" Total: ${total_val}"
 
-                # Edge: Buyer -> PAYS / OWES -> Vendor
+                total_quote = (total_entry.get("quote") if isinstance(total_entry, dict) else None) or quote_pays
+                # Edge: Buyer -> PAYS -> Vendor
                 self._create_edge(
                     source_id=b_node.id,
                     target_id=v_node.id,
                     relation="PAYS",
                     document_id=doc.id,
                     page_number=p_num,
-                    quote=total_entry.get("quote", quote_pays),
+                    quote=total_quote,
                     page_text=p_text,
                     properties={"amount": total_val},
                 )
+            elif vend_name:
+                v_id, v_canon, _ = self.resolver.resolve_entity(str(vend_name), "Organization", existing_db_nodes)
+                v_node = self._get_or_create_node(v_id, "Organization", str(vend_name), v_canon, doc.id)
+                v_page = vendor_entry.get("page", 1) if isinstance(vendor_entry, dict) else 1
+                v_quote = (vendor_entry.get("quote") if isinstance(vendor_entry, dict) else None) or str(vend_name)
+                self._create_edge(
+                    source_id=v_node.id,
+                    target_id=doc_node_id,
+                    relation="ISSUED_BY",
+                    document_id=doc.id,
+                    page_number=v_page,
+                    quote=v_quote,
+                    page_text=pages.get(v_page, ""),
+                )
 
-            # (c) Signatures
+            # (c) Signatures & Governing Law
             signer_entry = fields.get("signed_by") or fields.get("signatory") or {}
             signer_name = signer_entry.get("value") if isinstance(signer_entry, dict) else None
             if signer_name:
@@ -198,7 +221,23 @@ class KnowledgeGraphBuilder:
                     page_text=pages.get(s_page, ""),
                 )
 
-            # (d) Resume / Research Paper nodes (candidate_name, authors, education)
+            law_entry = fields.get("governing_law")
+            if isinstance(law_entry, dict) and law_entry.get("value"):
+                law_val = str(law_entry["value"]).strip()[:100]
+                l_id, l_canon, _ = self.resolver.resolve_entity(law_val, "Jurisdiction", existing_db_nodes)
+                l_node = self._get_or_create_node(l_id, "Jurisdiction", law_val, l_canon, doc.id)
+                l_page = law_entry.get("page", 1)
+                self._create_edge(
+                    source_id=doc_node_id,
+                    target_id=l_node.id,
+                    relation="GOVERNED_BY",
+                    document_id=doc.id,
+                    page_number=l_page,
+                    quote=law_entry.get("quote") or law_val,
+                    page_text=pages.get(l_page, ""),
+                )
+
+            # (d) Resume / Research Paper / General Document nodes
             cand_entry = fields.get("candidate_name")
             if isinstance(cand_entry, dict) and cand_entry.get("value"):
                 c_name = str(cand_entry["value"]).strip()
@@ -215,33 +254,103 @@ class KnowledgeGraphBuilder:
                     page_text=pages.get(c_page, ""),
                 )
 
+            venue_entry = fields.get("venue")
+            if isinstance(venue_entry, dict) and venue_entry.get("value"):
+                v_name = str(venue_entry["value"]).strip()[:100]
+                v_id, v_canon, _ = self.resolver.resolve_entity(v_name, "Organization", existing_db_nodes)
+                v_node = self._get_or_create_node(v_id, "Organization", v_name, v_canon, doc.id)
+                v_page = venue_entry.get("page", 1)
+                self._create_edge(
+                    source_id=doc_node_id,
+                    target_id=v_node.id,
+                    relation="PUBLISHED_IN",
+                    document_id=doc.id,
+                    page_number=v_page,
+                    quote=venue_entry.get("quote") or v_name,
+                    page_text=pages.get(v_page, ""),
+                )
+
             for list_key, rel_name, node_lbl in [
                 ("education", "STUDIED_AT", "Organization"),
+                ("skills", "HAS_SKILL", "Term"),
                 ("authors", "AUTHORED_BY", "Person"),
+                ("datasets", "USES_DATASET", "Term"),
+                ("key_findings", "HIGHLIGHTS", "Term"),
+                ("key_points", "COVERS", "Term"),
+                ("figure_captions", "CONTAINS_FIGURE", "Term"),
             ]:
-                items = fields.get(list_key)
-                if isinstance(items, list):
-                    for item in items[:6]:
-                        val = item.get("value") if isinstance(item, dict) else item
-                        if not val:
-                            continue
-                        val_str = str(val).strip()[:100]
-                        n_id, n_canon, _ = self.resolver.resolve_entity(val_str, node_lbl, existing_db_nodes)
-                        n_obj = self._get_or_create_node(n_id, node_lbl, val_str, n_canon, doc.id)
-                        n_page = item.get("page", 1) if isinstance(item, dict) else 1
-                        n_quote = item.get("quote", val_str) if isinstance(item, dict) else val_str
-                        self._create_edge(
-                            source_id=n_obj.id,
-                            target_id=doc_node_id,
-                            relation=rel_name,
-                            document_id=doc.id,
-                            page_number=n_page,
-                            quote=n_quote,
-                            page_text=pages.get(n_page, ""),
-                        )
+                self._add_schema_list_nodes(
+                    fields.get(list_key),
+                    rel_name=rel_name,
+                    node_lbl=node_lbl,
+                    doc=doc,
+                    doc_node_id=doc_node_id,
+                    pages=pages,
+                    existing_db_nodes=existing_db_nodes,
+                )
+
+        # 5. Connect extracted tables (ensures data/figure/tabular documents build a grounded graph)
+        for tbl in (doc.tables or [])[:5]:
+            t_label = f"Table (Page {tbl.page_number})"
+            t_id = f"table:{doc.id}_{tbl.page_number}_{str(tbl.id)[:8]}"
+            t_node = self._get_or_create_node(t_id, "Term", t_label, t_label, doc.id)
+            t_quote = (tbl.markdown or "").splitlines()[0][:120] if tbl.markdown else t_label
+            self._create_edge(
+                source_id=doc_node_id,
+                target_id=t_node.id,
+                relation="CONTAINS_TABLE",
+                document_id=doc.id,
+                page_number=tbl.page_number,
+                quote=t_quote or t_label,
+                page_text=pages.get(tbl.page_number, ""),
+            )
 
         self.db.commit()
         return self.get_document_graph(document_id)
+
+    def _add_schema_list_nodes(
+        self,
+        raw_items: Any,
+        rel_name: str,
+        node_lbl: str,
+        doc: Document,
+        doc_node_id: str,
+        pages: Dict[int, str],
+        existing_db_nodes: list,
+        limit: int = 6,
+    ) -> None:
+        """Resolve list or {value: list} extraction fields into graph nodes and cited edges."""
+        if isinstance(raw_items, dict) and isinstance(raw_items.get("value"), list):
+            items_list = raw_items.get("value") or []
+            fallback_page = raw_items.get("page", 1)
+            fallback_quote = raw_items.get("quote", "")
+        elif isinstance(raw_items, list):
+            items_list = raw_items
+            fallback_page = 1
+            fallback_quote = ""
+        else:
+            return
+
+        for item in items_list[:limit]:
+            val = item.get("value") if isinstance(item, dict) else item
+            if not val:
+                continue
+            val_str = str(val).strip()[:100]
+            if not val_str:
+                continue
+            n_id, n_canon, _ = self.resolver.resolve_entity(val_str, node_lbl, existing_db_nodes)
+            n_obj = self._get_or_create_node(n_id, node_lbl, val_str, n_canon, doc.id)
+            n_page = item.get("page", fallback_page) if isinstance(item, dict) else fallback_page
+            n_quote = (item.get("quote") if isinstance(item, dict) else None) or fallback_quote or val_str
+            self._create_edge(
+                source_id=n_obj.id,
+                target_id=doc_node_id,
+                relation=rel_name,
+                document_id=doc.id,
+                page_number=n_page,
+                quote=n_quote,
+                page_text=pages.get(n_page, ""),
+            )
 
     def get_document_graph(self, document_id: str, max_nodes: Optional[int] = None) -> Dict[str, Any]:
         """Retrieves nodes and edges connected to a document, capped for performance."""
