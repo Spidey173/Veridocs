@@ -8,12 +8,15 @@ import logging
 from pathlib import Path
 from typing import Optional, Dict, Any, List
 
-from core.config import get_settings, get_model_registry
+from core.config import get_settings
 from core import database
 from core.queue_service import publish_status_event
-from services.ingestion.router import parse_document
-from services.pdf_processor import chunk_text
-from services.vision.classifier import classify_page_heuristics
+from services.ingestion.pipeline import (
+    build_document_chunks,
+    embed_and_persist_chunks,
+    extract_pages_and_tables,
+    persist_pages_and_tables,
+)
 from services.vision.service import VisionService
 from services.classification.classifier import classify_document
 from services.entities.extractor import EntityExtractor
@@ -99,10 +102,10 @@ def process_document_pipeline(document_id: str, file_path_str: str, session_id: 
     4. embedding: 384-dim Fastembed vector generation
     5. ready: persistence and session indexing
     """
-    settings = get_settings()
     file_path = Path(file_path_str)
-    filename = file_path.name
-    sid = session_id or "default"
+    doc_record = database.get_document(document_id)
+    filename = (doc_record.get("filename") if doc_record else None) or file_path.name
+    sid = session_id or (doc_record.get("session_id") if doc_record else None) or "default"
 
     def transition(status: str, stage_msg: str, **kwargs):
         logger.info(f"[Pipeline] Doc {document_id} ({filename}) -> {status}: {stage_msg}")
@@ -122,58 +125,19 @@ def process_document_pipeline(document_id: str, file_path_str: str, session_id: 
     try:
         # Stage 1: Parsing
         transition("parsing", "Extracting document structure and text layer")
-        parsed = parse_document(file_path, filename=filename)
-
-        database.update_document_status(document_id, status="parsing", page_count=parsed.total_pages)
+        pages_data, tables_data, pdf_metadata = extract_pages_and_tables(
+            file_path, filename=filename, include_vision_heuristics=True
+        )
+        total_pages = len(pages_data)
+        database.update_document_status(document_id, status="parsing", page_count=total_pages)
 
         # Stage 2: OCR & Tables
-        transition("ocr", f"Verifying OCR quality across {parsed.total_pages} pages")
-        pages_data: List[Dict[str, Any]] = []
-        tables_data: List[Dict[str, Any]] = []
-
-        for p in parsed.pages:
-            flags = classify_page_heuristics(p.text, page_number=p.number, tables=p.tables)
-            has_fig = p.has_figures or flags["has_figures"]
-            has_tbl = p.has_tables or flags["has_tables"]
-            has_sig = flags["has_signature_block"]
-
-            p_dict = {
-                "page": p.number,
-                "page_number": p.number,
-                "text": p.text,
-                "blocks": p.blocks,
-                "extraction_method": p.extraction_method,
-                "ocr_confidence": p.ocr_confidence,
-                "has_figures": has_fig,
-                "has_tables": has_tbl,
-                "has_signature_block": has_sig,
-                "tables": [t.model_dump() for t in p.tables],
-            }
-            pages_data.append(p_dict)
-
-            for t in p.tables:
-                tables_data.append(
-                    {
-                        "page_number": t.page_number,
-                        "markdown": t.markdown,
-                        "json": t.json_data,
-                        "bbox": t.bbox,
-                    }
-                )
-
-        database.save_document_pages(document_id, pages_data)
-        if tables_data:
-            database.save_document_tables(document_id, tables_data)
+        transition("ocr", f"Verifying OCR quality across {total_pages} pages")
+        persist_pages_and_tables(document_id, pages_data, tables_data)
 
         # Stage 3: Chunking
         transition("chunking", "Generating cohesive passage and table chunks")
-        chunks = chunk_text(
-            pages_data,
-            chunk_size=settings.CHUNK_SIZE,
-            chunk_overlap=settings.CHUNK_OVERLAP,
-            document_name=filename,
-            document_id=document_id,
-        )
+        chunks = build_document_chunks(document_id=document_id, filename=filename, pages_data=pages_data)
 
         if not chunks:
             raise ValueError("Document yielded no text or table chunks to index.")
@@ -226,29 +190,24 @@ def process_document_pipeline(document_id: str, file_path_str: str, session_id: 
             chunks=chunks,
             filename=filename,
             vision_outputs=vision_outputs,
-            pdf_metadata=parsed.metadata,
+            pdf_metadata=pdf_metadata,
             tables_data=tables_data,
         )
 
         # Stage 6: Embedding
         transition("embedding", f"Computing dense vector embeddings for {len(chunks)} chunks")
-        reg = get_model_registry()
-        chunk_texts = [c["text"] for c in chunks]
-        embeddings = list(reg.embedding_model.embed(chunk_texts, batch_size=32))
-
-        # Save to database
-        database.save_chunks(sid, chunks, embeddings, document_id=document_id)
+        embed_and_persist_chunks(sid, chunks, document_id=document_id, batch_size=32)
 
         # Update session metadata if session_id provided
         if session_id:
             database.save_session(session_id, [filename])
 
-        # Stage 6: Ready
+        # Stage 7: Ready
         transition(
             "ready",
-            f"Successfully indexed {len(chunks)} chunks across {parsed.total_pages} pages",
+            f"Successfully indexed {len(chunks)} chunks across {total_pages} pages",
             chunk_count=len(chunks),
-            page_count=parsed.total_pages,
+            page_count=total_pages,
             table_count=len(tables_data),
         )
 
@@ -257,7 +216,7 @@ def process_document_pipeline(document_id: str, file_path_str: str, session_id: 
             "document_id": document_id,
             "session_id": sid,
             "chunk_count": len(chunks),
-            "page_count": parsed.total_pages,
+            "page_count": total_pages,
             "table_count": len(tables_data),
         }
 
@@ -312,7 +271,6 @@ def process_comparison_task(comparison_id: str, doc_a_id: str, doc_b_id: str) ->
         transition(
             "ready",
             "Comparison completed successfully",
-            status="ready",
         )
         return {
             "status": "ready",

@@ -8,6 +8,7 @@ import sys
 import shutil
 import logging
 from pathlib import Path
+from typing import TypedDict
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -141,12 +142,37 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+
+class CorsConfig(TypedDict):
+    allow_origins: list[str]
+    allow_credentials: bool
+
+
+def build_cors_config(origins: list[str] | None) -> CorsConfig:
+    """
+    Build a standards-compliant CORS middleware configuration.
+    Never combines wildcard origins ('*') with allow_credentials=True.
+    Whitespace-only origin entries are discarded.
+    """
+    cleaned = [o.strip() for o in (origins or []) if isinstance(o, str) and o.strip()]
+    if not cleaned:
+        return {
+            "allow_origins": ["*"],
+            "allow_credentials": False,
+        }
+    has_wildcard = any(o == "*" for o in cleaned)
+    return {
+        "allow_origins": cleaned,
+        "allow_credentials": not has_wildcard,
+    }
+
+
 # CORS middleware
-origins = settings.CORS_ORIGINS
+_cors_cfg = build_cors_config(settings.CORS_ORIGINS)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=origins if origins else ["*"],
-    allow_credentials=True,
+    allow_origins=_cors_cfg["allow_origins"],
+    allow_credentials=_cors_cfg["allow_credentials"],
     allow_methods=["*"],
     allow_headers=["*"],
 )

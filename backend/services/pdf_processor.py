@@ -4,10 +4,12 @@ Integrates with ingestion router (Docling / PyMuPDF + OCR / DOCX).
 """
 
 import logging
+import uuid
 from pathlib import Path
 from typing import List, Dict, Any, Union, Optional, Tuple
 
 from core.config import get_settings
+from core.path_security import resolve_upload_path, sanitize_filename
 from services.ingestion.router import parse_document
 from services.ingestion.base import ParsedDocument
 from services.ingestion.headings import SectionTracker
@@ -27,9 +29,15 @@ def extract_text_from_file(file_input: Union[bytes, str, Path], filename: Option
         temp_path = Path(file_input)
         should_clean = False
     else:
-        # Save bytes to a temp file in uploads
-        temp_path = settings.UPLOAD_DIR / f"temp_{fname}"
-        raw_bytes = file_input if isinstance(file_input, bytes) else file_input.encode("utf-8")
+        # Save bytes to a unique temp file strictly within UPLOAD_DIR
+        safe_name = sanitize_filename(Path(fname).name)
+        temp_path = resolve_upload_path(settings.UPLOAD_DIR, f"temp_{uuid.uuid4().hex}_{safe_name}")
+        if isinstance(file_input, bytes):
+            raw_bytes = file_input
+        elif isinstance(file_input, str):
+            raw_bytes = file_input.encode("utf-8")
+        else:
+            raw_bytes = file_input.read_bytes()
         temp_path.write_bytes(raw_bytes)
         should_clean = True
 
@@ -87,7 +95,7 @@ def chunk_text(
     and create dedicated table chunks (never split mid-row) for retrieval.
     Preserves page number, chunk_type, extraction_method, and document name.
     """
-    all_chunks = []
+    all_chunks: List[Dict[str, Any]] = []
     doc_prefix = f"[Document: {document_name}] " if document_name else ""
     fallback_tracker = SectionTracker()
 
@@ -205,9 +213,9 @@ def chunk_text(
             continue
 
         lines = [line.strip() for line in text.split("\n") if line.strip()]
-        current_lines: List[str] = []
+        text_lines: List[str] = []
         curr_len = 0
-        curr_section: Optional[str] = fallback_tracker.current_path
+        curr_section = fallback_tracker.current_path
 
         for line in lines:
             blk_info = fallback_tracker.process_line(line)
@@ -215,8 +223,8 @@ def chunk_text(
             blk_sec = blk_info["section_path"]
 
             if (is_heading and curr_len > 250) or (curr_len + len(line) + 1 > chunk_size):
-                if current_lines:
-                    chunk_text_str = " ".join(current_lines)
+                if text_lines:
+                    chunk_text_str = " ".join(text_lines)
                     all_chunks.append(
                         _build_text_chunk(
                             document_id=document_id,
@@ -230,30 +238,30 @@ def chunk_text(
                     )
 
                     # Maintain word-boundary overlap
-                    overlap_words = []
+                    text_overlap_words: List[str] = []
                     o_len = 0
-                    for word_line in reversed(current_lines):
+                    for word_line in reversed(text_lines):
                         if o_len + len(word_line) + 1 <= chunk_overlap:
-                            overlap_words.insert(0, word_line)
+                            text_overlap_words.insert(0, word_line)
                             o_len += len(word_line) + 1
                         else:
                             break
 
-                    current_lines = overlap_words + [line]
-                    curr_len = sum(len(w) + 1 for w in current_lines)
+                    text_lines = text_overlap_words + [line]
+                    curr_len = sum(len(w) + 1 for w in text_lines)
                     curr_section = blk_sec
                 else:
-                    current_lines = [line]
+                    text_lines = [line]
                     curr_len = len(line) + 1
                     curr_section = blk_sec
             else:
-                current_lines.append(line)
+                text_lines.append(line)
                 curr_len += len(line) + 1
                 if blk_sec:
                     curr_section = blk_sec
 
-        if current_lines:
-            chunk_text_str = " ".join(current_lines)
+        if text_lines:
+            chunk_text_str = " ".join(text_lines)
             all_chunks.append(
                 _build_text_chunk(
                     document_id=document_id,
@@ -270,15 +278,14 @@ def chunk_text(
 
 
 def safe_delete_file(file_path: Path) -> bool:
-    """Safely delete a file ensuring it is within the uploads directory."""
+    """Safely delete a file ensuring its resolved path is strictly within UPLOAD_DIR."""
     settings = get_settings()
     try:
-        target = Path(file_path).resolve()
         base = Path(settings.UPLOAD_DIR).resolve()
-        if base in target.parents or target == base:
-            if target.is_file():
-                target.unlink(missing_ok=True)
-                return True
+        target = Path(file_path).resolve()
+        if target != base and target.is_relative_to(base) and target.is_file():
+            target.unlink(missing_ok=True)
+            return True
     except Exception as e:
         logger.warning(f"Error deleting file {file_path}: {e}")
     return False
@@ -290,9 +297,9 @@ async def save_upload_file_stream(
     file_id: str,
     ext: str,
 ) -> Tuple[Path, int, bool]:
-    """Stream-writes an UploadFile directly to disk in 1MB chunks."""
+    """Stream-writes an UploadFile directly to disk in 1MB chunks within UPLOAD_DIR."""
     settings = get_settings()
-    save_path = settings.UPLOAD_DIR / f"{file_id}{ext}"
+    save_path = resolve_upload_path(settings.UPLOAD_DIR, f"{file_id}{ext}")
     total_read = 0
     file_too_large = False
 

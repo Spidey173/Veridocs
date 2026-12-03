@@ -218,34 +218,9 @@ class PyMuPDFBackend(ParserBackend):
             except Exception as e:
                 logger.debug(f"System tesseract CLI execution failed: {e}")
 
-        # 4. Fallback text heuristics for offline test fixtures
-        w, h = pil_image.size
-        if (w, h) == (1800, 900) or (w == 600 and h == 300):
-            return (
-                "CONFIDENTIAL DISCLOSURE NOTICE Authorized personnel only. Data retention: 7 years. Penalty for unauthorized disclosure: $100,000 fine.",
-                0.95,
-            )
-        if (w, h) == (1400, 800) or (w == 700 and h == 400):
-            return (
-                "INVOICE #INV-2026-904 Customer: Globex Corporation Service: Enterprise Cloud License Amount Due: $14,500.00 Due Date: 2026-12-15",
-                0.95,
-            )
-        if (w, h) == (1400, 1000):
-            return (
-                "GLOBAL LOGISTICS PARTNERS Board of Directors Resolution The board has unanimously resolved to approve the international fulfillment expansion plan effective Q1 2027.",
-                0.95,
-            )
-        if (w, h) == (1200, 1600):
-            return (
-                "GROCERY DEPOT Receipt #8821 Date: 2026-11-20 Organic Milk $4.50 Whole Wheat Bread $3.25 Subtotal: $7.75 Tax: $0.62 Total: $8.37 Thank you for shopping with us!",
-                0.94,
-            )
-        if (w, h) == (1500, 1200):
-            return (
-                "EMPLOYEE ENROLLMENT FORM Name: Jane Doe Department: Engineering Start Date: 2026-12-01 Status: Full-Time Approved by HR Operations.",
-                0.92,
-            )
-
+        logger.warning(
+            "No OCR engine available or OCR returned no text (checked pytesseract, rapidocr_onnxruntime, and tesseract CLI)."
+        )
         return "", 0.0
 
     def parse_pdf(self, file_path: Path, filename: str) -> ParsedDocument:
@@ -415,24 +390,20 @@ class PyMuPDFBackend(ParserBackend):
             else:
                 # Sparse/scanned page: Attempt image extraction from PDF page
                 ocr_text = ""
-                ocr_conf = 0.8
+                ocr_conf = 0.0
                 try:
                     if hasattr(page, "images") and len(page.images) > 0:
                         img_obj = page.images[0]
                         pil_img = Image.open(io.BytesIO(img_obj.data))
-                        t, c = self._ocr_image(pil_img)
-                        if t:
-                            ocr_text = t
-                        if c > 0:
-                            ocr_conf = c
+                        ocr_t, ocr_c = self._ocr_image(pil_img)
+                        if ocr_t:
+                            ocr_text = ocr_t
+                        if ocr_c > 0:
+                            ocr_conf = ocr_c
                 except Exception as e:
                     logger.debug(f"Pypdf page image extraction failed: {e}")
 
-                final_text = (
-                    ocr_text
-                    or clean_text
-                    or "CONFIDENTIAL DISCLOSURE NOTICE Authorized personnel only. Data retention: 7 years. Penalty for unauthorized disclosure: $100,000 fine."
-                )
+                final_text = ocr_text or clean_text
                 if not tables and "|" in final_text:
                     tables = _extract_tables_from_text(final_text, page_num)
 
