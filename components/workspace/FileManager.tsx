@@ -3,13 +3,7 @@
 import { useAppStore } from "@/lib/store";
 import {
   FileText,
-  Trash2,
-  Loader2,
-  Plus,
   Table as TableIcon,
-  RefreshCw,
-  AlertTriangle,
-  CheckCircle2,
   Tag,
   FileSpreadsheet,
   GitCompare,
@@ -33,6 +27,8 @@ import {
 import { useRef, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import type { UploadedFile } from "@/lib/store";
+import DocumentListSection from "./DocumentListSection";
+import TablesListSection from "./TablesListSection";
 
 const EntitiesViewer = dynamic(() => import("./EntitiesViewer"), { ssr: false });
 const FieldsViewer = dynamic(() => import("./FieldsViewer"), { ssr: false });
@@ -41,6 +37,20 @@ const FlagsViewer = dynamic(() => import("./FlagsViewer"), { ssr: false });
 const GraphViewer = dynamic(() => import("./GraphViewer"), { ssr: false });
 const SummaryViewer = dynamic(() => import("./SummaryViewer"), { ssr: false });
 const ReportViewer = dynamic(() => import("./ReportViewer"), { ssr: false });
+
+const SECONDARY_TOOLS: Array<{
+  id: "tables" | "entities" | "fields" | "flags" | "compare" | "graph";
+  label: string;
+  desc: string;
+  icon: typeof TableIcon;
+}> = [
+  { id: "tables", label: "Tables", desc: "Extracted tables & CSV data", icon: TableIcon },
+  { id: "entities", label: "Entities", desc: "People, orgs, dates & amounts", icon: Tag },
+  { id: "fields", label: "Fields", desc: "Structured contract/resume fields", icon: FileSpreadsheet },
+  { id: "flags", label: "Flags", desc: "Risks & anomalies detected", icon: ShieldAlert },
+  { id: "compare", label: "Compare", desc: "Diff clauses across 2 documents", icon: GitCompare },
+  { id: "graph", label: "Graph", desc: "Entity & clause relationship map", icon: Network },
+];
 
 export default function FileManager() {
   const {
@@ -66,25 +76,9 @@ export default function FileManager() {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [toolsOpen, setToolsOpen] = useState(false);
-
-  const secondaryTools: Array<{
-    id: "tables" | "entities" | "fields" | "flags" | "compare" | "graph";
-    label: string;
-    desc: string;
-    icon: typeof TableIcon;
-  }> = [
-    { id: "tables", label: "Tables", desc: "Extracted tables & CSV data", icon: TableIcon },
-    { id: "entities", label: "Entities", desc: "People, orgs, dates & amounts", icon: Tag },
-    { id: "fields", label: "Fields", desc: "Structured contract/resume fields", icon: FileSpreadsheet },
-    { id: "flags", label: "Flags", desc: "Risks & anomalies detected", icon: ShieldAlert },
-    { id: "compare", label: "Compare", desc: "Diff clauses across 2 documents", icon: GitCompare },
-    { id: "graph", label: "Graph", desc: "Entity & clause relationship map", icon: Network },
-  ];
-
-  const activeSecondaryTool = secondaryTools.find((t) => t.id === activeSidebarTab);
   const [loadingTables, setLoadingTables] = useState(false);
 
-  // Active document object
+  const activeSecondaryTool = SECONDARY_TOOLS.find((t) => t.id === activeSidebarTab);
   const activeFile = files.find((f) => f.name === activeDocumentName) || files[0];
   const activeDocId = activeFile?.documentId;
   const currentTables: ExtractedTable[] = (activeDocId && documentTables[activeDocId]) || [];
@@ -129,13 +123,11 @@ export default function FileManager() {
         .then((tabs) => setDocumentTables(activeDocId, tabs))
         .finally(() => setLoadingTables(false));
     } else if (activeSidebarTab === "entities" && !documentEntities[activeDocId]) {
-      fetchDocumentEntities(activeDocId)
-        .then((ents) => setDocumentEntities(activeDocId, ents));
+      fetchDocumentEntities(activeDocId).then((ents) => setDocumentEntities(activeDocId, ents));
     } else if (activeSidebarTab === "fields" && !documentExtractions[activeDocId]) {
-      fetchDocumentExtraction(activeDocId)
-        .then((ext) => {
-          if (ext) setDocumentExtraction(activeDocId, ext);
-        });
+      fetchDocumentExtraction(activeDocId).then((ext) => {
+        if (ext) setDocumentExtraction(activeDocId, ext);
+      });
     }
   }, [
     activeDocId,
@@ -165,7 +157,6 @@ export default function FileManager() {
 
       const targetSessionId = sessionId || `session-${Date.now()}`;
 
-      // Upload each file and subscribe to SSE progress
       for (const f of acceptedFiles) {
         const initialFile: UploadedFile = {
           name: f.name,
@@ -174,7 +165,6 @@ export default function FileManager() {
           status: "queued",
         };
 
-        // Add file without wiping existing chat messages
         const currentFiles = useAppStore.getState().files;
         const merged = [...currentFiles.filter((x) => x.name !== f.name), initialFile];
         useAppStore.setState({
@@ -191,7 +181,6 @@ export default function FileManager() {
             status: "parsing",
           });
 
-          // Subscribe to SSE progress events
           const unsubscribe = subscribeDocumentStatus(resp.document_id, (ev) => {
             updateFile(f.name, {
               status: ev.status,
@@ -268,54 +257,6 @@ export default function FileManager() {
     }
   };
 
-  const getStatusBadge = (file: UploadedFile) => {
-    if (file.status === "ready") {
-      return (
-        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono-data bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
-          <CheckCircle2 className="w-2.5 h-2.5" />
-          <span>Ready</span>
-        </span>
-      );
-    }
-
-    if (file.status === "failed") {
-      return (
-        <div className="flex items-center gap-1">
-          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono-data bg-rose-500/10 text-rose-500 border border-rose-500/20" title={file.error}>
-            <AlertTriangle className="w-2.5 h-2.5" />
-            <span>Failed</span>
-          </span>
-          <button
-            type="button"
-            onClick={(e) => handleRetry(e, file)}
-            className="p-1 text-[var(--color-accent)] hover:bg-[var(--bg-subtle)] rounded transition-colors"
-            title="Retry processing"
-          >
-            <RefreshCw className="w-2.5 h-2.5" />
-          </button>
-        </div>
-      );
-    }
-
-    if (file.status) {
-      const stageLabels: Record<string, string> = {
-        queued: "Queued",
-        parsing: "Parsing...",
-        ocr: "OCR Check...",
-        chunking: "Chunking...",
-        embedding: "Embedding...",
-      };
-      return (
-        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono-data bg-[var(--color-accent-subtle)] text-[var(--color-accent)] border border-[var(--color-accent-border)]">
-          <Loader2 className="w-2.5 h-2.5 animate-spin" />
-          <span>{stageLabels[file.status] || file.status}</span>
-        </span>
-      );
-    }
-
-    return null;
-  };
-
   return (
     <div className="w-full h-full flex flex-col bg-[var(--bg-surface)] text-[var(--text-primary)] select-none">
       {/* Clean Top Bar: 4 Evenly-Spaced Tabs (Zero Overlap) */}
@@ -384,7 +325,7 @@ export default function FileManager() {
 
         {toolsOpen && (
           <div className="absolute right-1.5 top-11 z-40 w-60 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] shadow-xl p-1.5 space-y-0.5">
-            {secondaryTools.map((tool) => {
+            {SECONDARY_TOOLS.map((tool) => {
               const Icon = tool.icon;
               const isActive = activeSidebarTab === tool.id;
               return (
@@ -429,146 +370,24 @@ export default function FileManager() {
 
       {/* Tab 1: Documents */}
       {activeSidebarTab === "documents" && (
-        <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={isUploading}
-            className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md border border-dashed border-[var(--border-default)] hover:border-[var(--color-accent)] bg-[var(--bg-canvas)] hover:bg-[var(--color-accent-subtle)] text-[var(--text-secondary)] hover:text-[var(--color-accent)] text-[11px] font-medium transition-colors"
-            title="Add PDF, DOCX, DOC, TXT, or Scanned Image"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add Document</span>
-          </button>
-
-          {files.length === 0 ? (
-            <div className="p-4 text-center text-xs text-[var(--text-muted)]">
-              <p>No documents in workspace.</p>
-            </div>
-          ) : (
-            files.map((file) => {
-              const isActive = file.name === activeDocumentName;
-              return (
-                <div
-                  key={file.name}
-                  onClick={() => setActiveDocument(file.name)}
-                  className={`w-full flex flex-col p-2 rounded cursor-pointer text-xs transition-colors group space-y-1.5 ${
-                    isActive
-                      ? "bg-[var(--color-accent-subtle)] border border-[var(--color-accent-border)] text-[var(--color-accent)] font-medium"
-                      : "hover:bg-[var(--bg-subtle)] text-[var(--text-secondary)] border border-transparent"
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2 truncate min-w-0">
-                      <FileText className="w-3.5 h-3.5 shrink-0" />
-                      <span className="truncate font-semibold text-[11.5px]">{file.name}</span>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={(e) => handleDeleteFile(e, file.name)}
-                      className="opacity-0 group-hover:opacity-100 p-1 rounded hover:text-red-500 transition-opacity ml-1"
-                      title="Remove document"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-
-                  {/* Status chip & OCR metadata */}
-                  <div className="flex items-center justify-between text-[10px] font-mono-data text-[var(--text-muted)]">
-                    <div className="flex items-center gap-1.5">
-                      {file.extractionMethod && (
-                        <span className="px-1 py-0.2 rounded bg-[var(--bg-canvas)] border border-[var(--border-subtle)]">
-                          {file.extractionMethod === "ocr" ? "OCR" : "Text"}
-                        </span>
-                      )}
-                      {file.ocrConfidence !== undefined && file.ocrConfidence !== null && (
-                        <span>{Math.round(file.ocrConfidence * 100)}% conf</span>
-                      )}
-                      {file.pages && <span>{file.pages} p.</span>}
-                      {file.doc_type && (
-                        <span className="px-1 py-0.2 rounded bg-primary/10 text-primary capitalize font-medium">
-                          {file.doc_type}
-                        </span>
-                      )}
-                    </div>
-
-                    {getStatusBadge(file)}
-                  </div>
-                </div>
-              );
-            })
-          )}
-        </div>
+        <DocumentListSection
+          files={files}
+          activeDocumentName={activeDocumentName}
+          isUploading={isUploading}
+          onAddClick={() => fileInputRef.current?.click()}
+          onSelectDocument={setActiveDocument}
+          onRetryFile={handleRetry}
+          onDeleteFile={handleDeleteFile}
+        />
       )}
 
       {/* Tab 2: Tables */}
       {activeSidebarTab === "tables" && (
-        <div className="flex-1 overflow-y-auto p-2 space-y-3">
-          {loadingTables ? (
-            <div className="p-4 text-center text-xs text-[var(--text-muted)] flex items-center justify-center gap-2">
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--color-accent)]" />
-              <span>Loading extracted tables...</span>
-            </div>
-          ) : currentTables.length === 0 ? (
-            <div className="p-4 text-center text-xs text-[var(--text-muted)] space-y-1">
-              <p className="font-semibold text-[var(--text-primary)]">No Tables Detected</p>
-              <p className="text-[11px]">
-                {activeDocumentName
-                  ? `No tabular data extracted from ${activeDocumentName}.`
-                  : "Select a document to inspect its extracted tables."}
-              </p>
-            </div>
-          ) : (
-            currentTables.map((table, tIdx) => (
-              <div
-                key={table.id || tIdx}
-                className="border border-[var(--border-subtle)] rounded bg-[var(--bg-surface)] p-2.5 space-y-2 text-xs"
-              >
-                <div className="flex items-center justify-between font-mono-data text-[10.5px] text-[var(--text-secondary)] border-b border-[var(--border-subtle)] pb-1.5">
-                  <span className="font-semibold flex items-center gap-1">
-                    <TableIcon className="w-3 h-3 text-[var(--color-accent)]" />
-                    <span>Table {tIdx + 1}</span>
-                  </span>
-                  <span className="text-[var(--color-accent)]">Page {table.page_number}</span>
-                </div>
-
-                {table.json?.rows && table.json.rows.length > 0 ? (
-                  <div className="overflow-x-auto border border-[var(--border-subtle)] rounded max-h-48">
-                    <table className="w-full text-left text-[11px] border-collapse font-sans">
-                      {table.json.headers && table.json.headers.length > 0 && (
-                        <thead className="bg-[var(--bg-subtle)] border-b border-[var(--border-subtle)] font-semibold text-[var(--text-primary)]">
-                          <tr>
-                            {table.json.headers.map((h, hIdx) => (
-                              <th key={hIdx} className="px-2 py-1 font-medium border-r border-[var(--border-subtle)] last:border-0">
-                                {h}
-                              </th>
-                            ))}
-                          </tr>
-                        </thead>
-                      )}
-                      <tbody>
-                        {table.json.rows.map((row, rIdx) => (
-                          <tr key={rIdx} className="border-b border-[var(--border-subtle)] last:border-0 hover:bg-[var(--bg-subtle)]/50">
-                            {row.map((cell, cIdx) => (
-                              <td key={cIdx} className="px-2 py-1 text-[var(--text-secondary)] border-r border-[var(--border-subtle)] last:border-0 truncate max-w-[120px]">
-                                {cell}
-                              </td>
-                            ))}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                ) : (
-                  <pre className="p-2 rounded bg-[var(--bg-canvas)] text-[10px] font-mono overflow-x-auto whitespace-pre-wrap">
-                    {table.markdown}
-                  </pre>
-                )}
-              </div>
-            ))
-          )}
-        </div>
+        <TablesListSection
+          loading={loadingTables}
+          tables={currentTables}
+          activeDocumentName={activeDocumentName}
+        />
       )}
 
       {/* Tab 3: Entities */}

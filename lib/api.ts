@@ -315,7 +315,7 @@ export async function uploadDocumentAsync(
     formData.append("session_id", sessionId);
   }
 
-  const res = await fetch(`${base}/documents/upload`, {
+  const res = await fetch(`${base}/api/documents/upload`, {
     method: "POST",
     body: formData,
   });
@@ -337,7 +337,7 @@ export function subscribeDocumentStatus(
   onError?: (err: Event) => void
 ): () => void {
   const base = getApiBase();
-  const url = `${base}/documents/${documentId}/events`;
+  const url = `${base}/api/documents/${documentId}/events`;
   let active = true;
 
   const eventSource = new EventSource(url);
@@ -375,7 +375,7 @@ export function subscribeDocumentStatus(
  */
 export async function fetchDocumentTables(documentId: string): Promise<ExtractedTable[]> {
   const base = getApiBase();
-  const res = await fetch(`${base}/documents/${documentId}/tables`);
+  const res = await fetch(`${base}/api/documents/${documentId}/tables`);
   if (!res.ok) {
     return [];
   }
@@ -388,7 +388,7 @@ export async function fetchDocumentTables(documentId: string): Promise<Extracted
  */
 export async function retryDocumentProcessing(documentId: string): Promise<void> {
   const base = getApiBase();
-  const res = await fetch(`${base}/documents/${documentId}/retry`, { method: "POST" });
+  const res = await fetch(`${base}/api/documents/${documentId}/retry`, { method: "POST" });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error(err.detail || "Retry failed");
@@ -534,8 +534,8 @@ export async function deleteDocument(
 export async function fetchDocumentEntities(documentId: string, label?: string): Promise<EntityItem[]> {
   const base = getApiBase();
   const url = label
-    ? `${base}/documents/${documentId}/entities?label=${encodeURIComponent(label)}`
-    : `${base}/documents/${documentId}/entities`;
+    ? `${base}/api/documents/${documentId}/entities?label=${encodeURIComponent(label)}`
+    : `${base}/api/documents/${documentId}/entities`;
   const res = await fetch(url);
   if (!res.ok) return [];
   const data = await res.json();
@@ -547,7 +547,7 @@ export async function fetchDocumentEntities(documentId: string, label?: string):
  */
 export async function fetchDocumentExtraction(documentId: string): Promise<ExtractionResult | null> {
   const base = getApiBase();
-  const res = await fetch(`${base}/documents/${documentId}/extraction`);
+  const res = await fetch(`${base}/api/documents/${documentId}/extraction`);
   if (!res.ok) return null;
   return res.json();
 }
@@ -560,7 +560,7 @@ export async function updateDocumentExtraction(
   userEdits: Record<string, unknown>
 ): Promise<ExtractionResult | null> {
   const base = getApiBase();
-  const res = await fetch(`${base}/documents/${documentId}/extraction`, {
+  const res = await fetch(`${base}/api/documents/${documentId}/extraction`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ user_edits: userEdits }),
@@ -577,7 +577,7 @@ export async function overrideDocumentType(
   docType: string
 ): Promise<{ document_id: string; doc_type: string; extraction?: ExtractionResult | null }> {
   const base = getApiBase();
-  const res = await fetch(`${base}/documents/${documentId}/type`, {
+  const res = await fetch(`${base}/api/documents/${documentId}/type`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ doc_type: docType }),
@@ -656,7 +656,7 @@ export async function createComparison(
   docBId: string
 ): Promise<{ id: string; doc_a: string; doc_b: string; status: string }> {
   const base = getApiBase();
-  const res = await fetch(`${base}/comparisons`, {
+  const res = await fetch(`${base}/api/comparisons`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ doc_a: docAId, doc_b: docBId }),
@@ -670,7 +670,7 @@ export async function createComparison(
 
 export async function fetchComparison(comparisonId: string): Promise<ComparisonData> {
   const base = getApiBase();
-  const res = await fetch(`${base}/comparisons/${comparisonId}`);
+  const res = await fetch(`${base}/api/comparisons/${comparisonId}`);
   if (!res.ok) {
     throw new Error("Failed to fetch comparison details");
   }
@@ -681,7 +681,7 @@ export async function exportComparisonMarkdown(
   comparisonId: string
 ): Promise<{ filename: string; markdown: string }> {
   const base = getApiBase();
-  const res = await fetch(`${base}/comparisons/${comparisonId}/export`);
+  const res = await fetch(`${base}/api/comparisons/${comparisonId}/export`);
   if (!res.ok) {
     throw new Error("Failed to export comparison markdown");
   }
@@ -716,7 +716,7 @@ export interface DocumentFlagsResult {
 
 export async function fetchDocumentFlags(documentId: string): Promise<DocumentFlagsResult> {
   const base = getApiBase();
-  const res = await fetch(`${base}/documents/${documentId}/flags`);
+  const res = await fetch(`${base}/api/documents/${documentId}/flags`);
   if (!res.ok) {
     throw new Error("Failed to fetch document flags");
   }
@@ -759,7 +759,7 @@ export interface GraphResult {
 
 export async function fetchDocumentGraph(documentId: string, maxNodes: number = 50): Promise<GraphResult> {
   const base = getApiBase();
-  const res = await fetch(`${base}/documents/${documentId}/graph?max_nodes=${maxNodes}`);
+  const res = await fetch(`${base}/api/documents/${documentId}/graph?max_nodes=${maxNodes}`);
   if (!res.ok) {
     throw new Error("Failed to fetch document knowledge graph");
   }
@@ -768,7 +768,7 @@ export async function fetchDocumentGraph(documentId: string, maxNodes: number = 
 
 export async function searchCrossDocumentGraph(entity: string, maxNodes: number = 50): Promise<GraphResult> {
   const base = getApiBase();
-  const res = await fetch(`${base}/graph?entity=${encodeURIComponent(entity)}&max_nodes=${maxNodes}`);
+  const res = await fetch(`${base}/api/graph?entity=${encodeURIComponent(entity)}&max_nodes=${maxNodes}`);
   if (!res.ok) {
     throw new Error("Failed to search cross-document graph");
   }
@@ -815,7 +815,7 @@ export interface DocumentSummaryResult {
 
 export async function fetchDocumentSummary(documentId: string): Promise<DocumentSummaryResult> {
   const base = getApiBase();
-  const res = await fetch(`${base}/documents/${documentId}/summary`);
+  const res = await fetch(`${base}/api/documents/${documentId}/summary`);
   if (!res.ok) {
     throw new Error("Failed to fetch document summary");
   }
@@ -827,7 +827,7 @@ export async function generateDocumentSummary(
   force: boolean = false
 ): Promise<DocumentSummaryResult> {
   const base = getApiBase();
-  const res = await fetch(`${base}/documents/${documentId}/summary?force=${force}`, {
+  const res = await fetch(`${base}/api/documents/${documentId}/summary?force=${force}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ force }),
@@ -870,7 +870,7 @@ export interface DocumentReportResult {
 
 export async function generateDocumentReport(documentId: string): Promise<DocumentReportResult> {
   const base = getApiBase();
-  const res = await fetch(`${base}/documents/${documentId}/report`, {
+  const res = await fetch(`${base}/api/documents/${documentId}/report`, {
     method: "POST",
   });
   if (!res.ok) {
@@ -882,7 +882,7 @@ export async function generateDocumentReport(documentId: string): Promise<Docume
 
 export async function fetchDocumentReport(documentId: string): Promise<DocumentReportResult | null> {
   const base = getApiBase();
-  const res = await fetch(`${base}/documents/${documentId}/report`);
+  const res = await fetch(`${base}/api/documents/${documentId}/report`);
   if (res.status === 404) return null;
   if (!res.ok) {
     throw new Error("Failed to fetch report");
@@ -892,7 +892,7 @@ export async function fetchDocumentReport(documentId: string): Promise<DocumentR
 
 export function getReportExportUrl(documentId: string, format: "md" | "pdf" | "docx"): string {
   const base = getApiBase();
-  return `${base}/documents/${documentId}/report/export?format=${format}`;
+  return `${base}/api/documents/${documentId}/report/export?format=${format}`;
 }
 
 // ----------------------------------------------------------------------

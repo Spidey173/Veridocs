@@ -69,7 +69,7 @@ export default function Home() {
                 Document Intelligence & Verification
               </h1>
               <p className="text-xs text-[var(--text-secondary)] max-w-md mx-auto leading-relaxed">
-                Upload a PDF or TXT contract to ask questions, view exact page citations, and verify claim grounding.
+                Upload PDF, DOCX, DOC, TXT, PNG, JPG, or TIFF documents to ask questions, view exact page citations, and verify claim grounding.
               </p>
             </div>
 

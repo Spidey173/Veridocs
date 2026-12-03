@@ -13,6 +13,24 @@ function formatFileSize(bytes: number): string {
   return (bytes / (1024 * 1024)).toFixed(1) + " MB";
 }
 
+export const MAX_UPLOAD_FILE_SIZE_BYTES = 15 * 1024 * 1024;
+
+export function formatDropRejectionErrors(
+  fileRejections: ReadonlyArray<{ file: { name: string }; errors: ReadonlyArray<{ code: string; message: string }> }>
+): string {
+  return fileRejections
+    .map(({ file, errors }) => {
+      if (errors.some((e) => e.code === "file-too-large")) {
+        return `${file.name} exceeds the 15MB maximum file size limit.`;
+      }
+      if (errors.some((e) => e.code === "file-invalid-type")) {
+        return `${file.name} has an unsupported file format. Use PDF, DOCX, DOC, TXT, PNG, JPG, or TIFF.`;
+      }
+      return `${file.name}: ${errors.map((e) => e.message).join(", ")}`;
+    })
+    .join(" ");
+}
+
 export default function DropZone() {
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -124,8 +142,17 @@ export default function DropZone() {
     [selectedFiles, executeUpload]
   );
 
+  const onDropRejected = useCallback(
+    (fileRejections: ReadonlyArray<{ file: File; errors: ReadonlyArray<{ code: string; message: string }> }>) => {
+      if (fileRejections.length === 0) return;
+      setError(formatDropRejectionErrors(fileRejections));
+    },
+    []
+  );
+
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     onDrop,
+    onDropRejected,
     accept: {
       "application/pdf": [".pdf"],
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [".docx"],
@@ -135,7 +162,7 @@ export default function DropZone() {
       "image/jpeg": [".jpg", ".jpeg"],
       "image/tiff": [".tiff", ".tif"],
     },
-    maxSize: 50 * 1024 * 1024,
+    maxSize: MAX_UPLOAD_FILE_SIZE_BYTES,
     multiple: true,
   });
 
@@ -149,7 +176,7 @@ export default function DropZone() {
             : "border-[var(--border-default)] hover:border-[var(--color-accent)] bg-[var(--bg-surface)]"
         }`}
       >
-        <input {...getInputProps()} />
+        <input {...getInputProps({ "aria-label": "Upload documents" })} />
         <div className="flex flex-col items-center justify-center gap-2">
           <div className="w-10 h-10 rounded-full bg-[var(--bg-subtle)] flex items-center justify-center text-[var(--color-accent)] mb-1">
             <Upload className="w-5 h-5" />
@@ -188,7 +215,10 @@ export default function DropZone() {
       )}
 
       {error && (
-        <div className="flex items-center gap-2 p-3 text-xs rounded border border-red-500/20 bg-red-500/10 text-red-500">
+        <div
+          role="alert"
+          className="flex items-center gap-2 p-3 text-xs rounded border border-red-500/20 bg-red-500/10 text-red-500"
+        >
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>{error}</span>
         </div>
