@@ -91,7 +91,7 @@ def test_cross_document_search_and_analytics(test_client: TestClient, monkeypatc
     doc2.save(buf2)
 
     r1 = test_client.post(
-        "/documents/upload",
+        "/api/documents/upload",
         files={
             "file": (
                 "sla_alpha.docx",
@@ -102,7 +102,7 @@ def test_cross_document_search_and_analytics(test_client: TestClient, monkeypatc
         data={"session_id": "lib-session-a"},
     )
     r2 = test_client.post(
-        "/documents/upload",
+        "/api/documents/upload",
         files={
             "file": (
                 "billing_beta.docx",
@@ -118,11 +118,11 @@ def test_cross_document_search_and_analytics(test_client: TestClient, monkeypatc
     d2_id = r2.json()["document_id"]
 
     for did in (d1_id, d2_id):
-        status_val = wait_for_status(test_client, f"/documents/{did}/status", max_attempts=600).get("status")
+        status_val = wait_for_status(test_client, f"/api/documents/{did}/status", max_attempts=600).get("status")
         assert status_val == "ready"
 
     # 1. Cross-document search with no session scope (library)
-    s_res = test_client.post("/search", json={"query": "uptime SLA credits", "top_k": 10})
+    s_res = test_client.post("/api/search", json={"query": "uptime SLA credits", "top_k": 10})
     assert s_res.status_code == 200
     s_data = s_res.json()
     assert s_data["scope"] == "library"
@@ -154,7 +154,7 @@ def test_cross_document_search_and_analytics(test_client: TestClient, monkeypatc
         assert logs[0].citation_score is not None
 
     # 3. GET /analytics returns counts and daily breakdown
-    a_res = test_client.get("/analytics")
+    a_res = test_client.get("/api/analytics")
     assert a_res.status_code == 200
     a_data = a_res.json()
     assert a_data["documents_uploaded"] >= 2

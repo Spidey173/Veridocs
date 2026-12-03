@@ -109,7 +109,7 @@ def test_async_upload_endpoint(test_client: TestClient):
     pdf_bytes = (FIXTURES_DIR / "digital_doc.pdf").read_bytes()
     files = {"file": ("digital_doc.pdf", pdf_bytes, "application/pdf")}
 
-    res = test_client.post("/documents/upload", files=files)
+    res = test_client.post("/api/documents/upload", files=files)
     assert res.status_code == 200
     data = res.json()
     assert "document_id" in data
@@ -117,7 +117,7 @@ def test_async_upload_endpoint(test_client: TestClient):
     doc_id = data["document_id"]
 
     # Verify status polling endpoint
-    status_res = test_client.get(f"/documents/{doc_id}/status")
+    status_res = test_client.get(f"/api/documents/{doc_id}/status")
     assert status_res.status_code == 200
     assert status_res.json()["document_id"] == doc_id
 
@@ -131,7 +131,7 @@ def test_document_tables_endpoint(test_client: TestClient):
     doc_id = doc["id"]
     process_document_pipeline(doc_id, str(FIXTURES_DIR / "table_doc.pdf"), session_id="table-session")
 
-    tables_res = test_client.get(f"/documents/{doc_id}/tables")
+    tables_res = test_client.get(f"/api/documents/{doc_id}/tables")
     assert tables_res.status_code == 200
     tables_data = tables_res.json()
     assert tables_data["document_id"] == doc_id

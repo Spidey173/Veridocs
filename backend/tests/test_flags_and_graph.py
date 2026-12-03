@@ -169,7 +169,7 @@ def test_flags_checker_service_and_endpoint(test_client):
         assert len(flags) >= 2  # Math mismatch + round threshold
 
     # Test GET /documents/{id}/flags
-    res = test_client.get(f"/documents/{doc_id}/flags")
+    res = test_client.get(f"/api/documents/{doc_id}/flags")
     assert res.status_code == 200
     data = res.json()
     assert "disclaimer" in data
@@ -260,7 +260,7 @@ def test_knowledge_graph_builder_and_endpoints(test_client):
         assert pays_edge["verified"] is True
 
     # Test GET /documents/{id}/graph
-    res = test_client.get(f"/documents/{doc_id}/graph")
+    res = test_client.get(f"/api/documents/{doc_id}/graph")
     assert res.status_code == 200
     graph_res = res.json()
     assert "nodes" in graph_res
@@ -268,7 +268,7 @@ def test_knowledge_graph_builder_and_endpoints(test_client):
     assert graph_res["total_edges"] >= 2
 
     # Test GET /graph?entity=Acme
-    res_cross = test_client.get("/graph?entity=Acme")
+    res_cross = test_client.get("/api/graph?entity=Acme")
     assert res_cross.status_code == 200
     cross_data = res_cross.json()
     assert cross_data["total_nodes"] >= 1

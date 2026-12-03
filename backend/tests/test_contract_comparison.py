@@ -183,7 +183,7 @@ def test_comparison_api_and_service(test_client):
         doc2_id = doc2.id
 
     # 1. Test POST /comparisons
-    res = test_client.post("/comparisons", json={"doc_a": doc1_id, "doc_b": doc2_id})
+    res = test_client.post("/api/comparisons", json={"doc_a": doc1_id, "doc_b": doc2_id})
     assert res.status_code == 200
     data = res.json()
     comp_id = data["id"]
@@ -196,15 +196,15 @@ def test_comparison_api_and_service(test_client):
         assert comp.status == "ready"
         assert comp.json_data is not None
 
-    # 3. Test GET /comparisons/{id}
-    res_get = test_client.get(f"/comparisons/{comp_id}")
+    # 3. Test GET /api/comparisons/{id}
+    res_get = test_client.get(f"/api/comparisons/{comp_id}")
     assert res_get.status_code == 200
     res_data = res_get.json()
     assert res_data["status"] == "ready"
     assert "aligned_clauses" in res_data["data"]
 
-    # 4. Test GET /comparisons/{id}/export
-    res_exp = test_client.get(f"/comparisons/{comp_id}/export")
+    # 4. Test GET /api/comparisons/{id}/export
+    res_exp = test_client.get(f"/api/comparisons/{comp_id}/export")
     assert res_exp.status_code == 200
     exp_json = res_exp.json()
     assert "markdown" in exp_json

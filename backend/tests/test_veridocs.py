@@ -467,10 +467,10 @@ def test_sync_upload_runs_enrichment_and_returns_session_documents(test_client: 
     sess_docs = sess_res.json().get("documents") or []
     assert any(d["document_id"] == doc_id for d in sess_docs)
 
-    ext_res = test_client.get(f"/documents/{doc_id}/extraction")
+    ext_res = test_client.get(f"/api/documents/{doc_id}/extraction")
     assert ext_res.status_code == 200
     assert ext_res.json()["fields"]
 
-    graph_res = test_client.get(f"/documents/{doc_id}/graph")
+    graph_res = test_client.get(f"/api/documents/{doc_id}/graph")
     assert graph_res.status_code == 200
     assert graph_res.json()["total_nodes"] >= 2

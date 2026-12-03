@@ -26,7 +26,7 @@ def _upload_contract_docx(test_client: TestClient) -> str:
     doc.save(buf)
 
     res = test_client.post(
-        "/documents/upload",
+        "/api/documents/upload",
         files={
             "file": (
                 "risk_contract.docx",
@@ -39,7 +39,7 @@ def _upload_contract_docx(test_client: TestClient) -> str:
     assert res.status_code == 200
     doc_id = res.json()["document_id"]
 
-    st = wait_for_status(test_client, f"/documents/{doc_id}/status").get("status")
+    st = wait_for_status(test_client, f"/api/documents/{doc_id}/status").get("status")
     assert st == "ready"
     return doc_id
 
@@ -48,7 +48,7 @@ def test_generate_report_and_export_formats(test_client: TestClient):
     doc_id = _upload_contract_docx(test_client)
 
     # 1. Generate report
-    rep_res = test_client.post(f"/documents/{doc_id}/report")
+    rep_res = test_client.post(f"/api/documents/{doc_id}/report")
     assert rep_res.status_code == 200
     report = rep_res.json()
 
@@ -68,7 +68,7 @@ def test_generate_report_and_export_formats(test_client: TestClient):
             assert cit["quote"]
 
     # 2. Export Markdown
-    md_res = test_client.get(f"/documents/{doc_id}/report/export?format=md")
+    md_res = test_client.get(f"/api/documents/{doc_id}/report/export?format=md")
     assert md_res.status_code == 200
     assert "text/markdown" in md_res.headers["content-type"]
     md_text = md_res.text
@@ -77,13 +77,13 @@ def test_generate_report_and_export_formats(test_client: TestClient):
     assert "## Important Findings" in md_text
 
     # 3. Export PDF
-    pdf_res = test_client.get(f"/documents/{doc_id}/report/export?format=pdf")
+    pdf_res = test_client.get(f"/api/documents/{doc_id}/report/export?format=pdf")
     assert pdf_res.status_code == 200
     assert pdf_res.headers["content-type"] == "application/pdf"
     assert pdf_res.content.startswith(b"%PDF-")
 
     # 4. Export DOCX
-    docx_res = test_client.get(f"/documents/{doc_id}/report/export?format=docx")
+    docx_res = test_client.get(f"/api/documents/{doc_id}/report/export?format=docx")
     assert docx_res.status_code == 200
     assert "wordprocessingml.document" in docx_res.headers["content-type"]
     assert docx_res.content.startswith(b"PK\x03\x04")

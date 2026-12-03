@@ -23,7 +23,7 @@ def _upload_sample_docx(test_client: TestClient) -> str:
     doc.save(buf)
 
     res = test_client.post(
-        "/documents/upload",
+        "/api/documents/upload",
         files={
             "file": (
                 "msa.docx",
@@ -36,7 +36,7 @@ def _upload_sample_docx(test_client: TestClient) -> str:
     assert res.status_code == 200
     doc_id = res.json()["document_id"]
 
-    st = wait_for_status(test_client, f"/documents/{doc_id}/status").get("status")
+    st = wait_for_status(test_client, f"/api/documents/{doc_id}/status").get("status")
     assert st == "ready"
     return doc_id
 
@@ -45,17 +45,17 @@ def test_summary_generation_caching_and_nli_verification(test_client: TestClient
     doc_id = _upload_sample_docx(test_client)
 
     # 1. Before generation, GET returns not_generated
-    pre = test_client.get(f"/documents/{doc_id}/summary")
+    pre = test_client.get(f"/api/documents/{doc_id}/summary")
     assert pre.status_code == 200
     assert pre.json()["status"] == "not_generated"
 
     # 2. POST triggers background map-reduce + NLI verification
-    post_res = test_client.post(f"/documents/{doc_id}/summary")
+    post_res = test_client.post(f"/api/documents/{doc_id}/summary")
     assert post_res.status_code == 200
     assert post_res.json()["status"] in ("queued", "processing", "ready")
 
     # 3. Poll GET until ready
-    summary_data = wait_for_status(test_client, f"/documents/{doc_id}/summary")
+    summary_data = wait_for_status(test_client, f"/api/documents/{doc_id}/summary")
     assert summary_data["status"] == "ready"
     s = summary_data["summary"]
     assert s["main_purpose"]
@@ -71,15 +71,15 @@ def test_summary_generation_caching_and_nli_verification(test_client: TestClient
     assert len(ver["claims"]) == ver["total_claims"]
 
     # 4. Subsequent POST without force returns cached ready result immediately
-    cached_res = test_client.post(f"/documents/{doc_id}/summary")
+    cached_res = test_client.post(f"/api/documents/{doc_id}/summary")
     assert cached_res.status_code == 200
     assert cached_res.json()["status"] == "ready"
     assert cached_res.json()["summary"] == s
 
     # 5. POST with force=true regenerates
-    regen_res = test_client.post(f"/documents/{doc_id}/summary?force=true")
+    regen_res = test_client.post(f"/api/documents/{doc_id}/summary?force=true")
     assert regen_res.status_code == 200
     assert regen_res.json()["status"] in ("queued", "processing", "ready")
 
-    g2 = wait_for_status(test_client, f"/documents/{doc_id}/summary")
+    g2 = wait_for_status(test_client, f"/api/documents/{doc_id}/summary")
     assert g2["status"] == "ready"

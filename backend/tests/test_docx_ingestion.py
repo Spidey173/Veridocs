@@ -89,16 +89,16 @@ def test_docx_pipeline_and_text_viewer_fallback(test_client: TestClient, tmp_pat
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         )
     }
-    res = test_client.post("/documents/upload", files=files, data={"session_id": "docx-session"})
+    res = test_client.post("/api/documents/upload", files=files, data={"session_id": "docx-session"})
     assert res.status_code == 200
     doc_id = res.json()["document_id"]
 
     # Poll status until background thread finishes (ready)
-    status_val = wait_for_status(test_client, f"/documents/{doc_id}/status", max_attempts=200).get("status")
+    status_val = wait_for_status(test_client, f"/api/documents/{doc_id}/status", max_attempts=200).get("status")
     assert status_val == "ready"
 
     # Tables endpoint works for docx
-    tbl_res = test_client.get(f"/documents/{doc_id}/tables")
+    tbl_res = test_client.get(f"/api/documents/{doc_id}/tables")
     assert tbl_res.status_code == 200
     assert len(tbl_res.json()["tables"]) == 1
 
@@ -112,8 +112,8 @@ def test_docx_pipeline_and_text_viewer_fallback(test_client: TestClient, tmp_pat
 
 
 def test_doc_upload_rejected_cleanly_when_no_libreoffice(test_client: TestClient, monkeypatch):
-    monkeypatch.setattr("api.documents.find_libreoffice_bin", lambda: None)
+    monkeypatch.setattr("services.ingestion.pipeline.find_libreoffice_bin", lambda: None)
     files = {"file": ("old_contract.doc", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 64, "application/msword")}
-    res = test_client.post("/documents/upload", files=files)
+    res = test_client.post("/api/documents/upload", files=files)
     assert res.status_code == 400
     assert "libreoffice" in res.json()["detail"].lower()

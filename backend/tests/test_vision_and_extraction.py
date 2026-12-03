@@ -111,7 +111,7 @@ def test_invoice_math_checks():
     assert invalid_data["total"].get("math_mismatch") is True
 
 
-def test_vision_service_figure_chunks():
+def test_vision_service_figure_chunks(monkeypatch):
     backend = MagicMock(spec=OpenAIVisionBackend)
     backend.analyze_page.return_value = PageVisionOutput(
         page_number=1,
@@ -134,6 +134,7 @@ def test_vision_service_figure_chunks():
         session_id="vision-test-session",
     )
     service = VisionService(backend=backend)
+    monkeypatch.setattr(service.settings, "VISION_ENABLED", True)
     res = service.process_document_vision(
         document_id=doc["id"],
         pages=[{"page_number": 1, "has_figures": True, "text": "Chart text"}],
