@@ -200,10 +200,19 @@ class PyMuPDFBackend(ParserBackend):
         except Exception as e:
             logger.debug(f"RapidOCR not available or failed: {e}")
 
-        # 3. Try system tesseract CLI if installed
-        tess_bin = shutil.which("tesseract") or (
-            "/opt/homebrew/bin/tesseract" if Path("/opt/homebrew/bin/tesseract").exists() else None
-        )
+        # 3. Try system tesseract CLI if installed (cross-platform: env var, PATH, macOS, Linux, Windows)
+        import os
+
+        tess_candidates = [
+            os.getenv("TESSERACT_CMD", "").strip() or None,
+            shutil.which("tesseract"),
+            "/opt/homebrew/bin/tesseract",
+            "/usr/local/bin/tesseract",
+            "/usr/bin/tesseract",
+            r"C:\Program Files\Tesseract-OCR\tesseract.exe",
+            r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe",
+        ]
+        tess_bin = next((c for c in tess_candidates if c and Path(c).exists()), None)
         if tess_bin:
             try:
                 import tempfile

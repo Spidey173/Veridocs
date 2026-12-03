@@ -5,6 +5,7 @@ into the standardized ParsedDocument schema.
 """
 
 import logging
+import os
 import re
 import shutil
 import subprocess
@@ -26,14 +27,19 @@ _HEADING_STYLE_RE = re.compile(r"^Heading\s*(\d+)$", re.IGNORECASE)
 
 
 def find_libreoffice_bin() -> Optional[str]:
-    """Locate LibreOffice / soffice binary if installed."""
-    for candidate in (
+    """Locate LibreOffice / soffice binary across macOS, Linux, and Windows."""
+    env_bin = os.getenv("LIBREOFFICE_BIN", "").strip()
+    candidates = [
+        env_bin or None,
         shutil.which("soffice"),
         shutil.which("libreoffice"),
         "/Applications/LibreOffice.app/Contents/MacOS/soffice",
         "/usr/bin/soffice",
         "/usr/bin/libreoffice",
-    ):
+        r"C:\Program Files\LibreOffice\program\soffice.exe",
+        r"C:\Program Files (x86)\LibreOffice\program\soffice.exe",
+    ]
+    for candidate in candidates:
         if candidate and Path(candidate).exists():
             return candidate
     return None

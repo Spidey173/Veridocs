@@ -57,24 +57,27 @@ def detect_small_talk(question: str) -> Optional[str]:
     return None
 
 
+_PRONOUN_OR_FOLLOWUP_RE = re.compile(
+    r"\b(it|its|they|their|them|he|him|his|she|her|this|that|these|those|first\s+one|second\s+one|last\s+one|second\s+role|first\s+role|previous\s+role|other\s+role|former|latter)\b|^(what\s+about|how\s+about|what\s+if|and\s+what|tell\s+me\s+more|elaborate|explain\s+more|why\?|when\?|where\?|which\s+one\?)\b",
+    re.IGNORECASE,
+)
+
+
+def _should_rewrite_query(question: str, history: Optional[List[Dict[str, str]]], llm: LLMService) -> Optional[str]:
+    if not history or len(history) == 0:
+        return None
+    clean_q = question.strip()
+    if not _PRONOUN_OR_FOLLOWUP_RE.search(clean_q) and len(clean_q.split()) >= 6:
+        return None
+    if not llm.is_configured():
+        return None
+    return clean_q
+
+
 def rewrite_query_for_retrieval(question: str, history: Optional[List[Dict[str, str]]], llm: LLMService) -> str:
     """Rewrite follow-up questions referencing previous turns into a standalone retrieval query."""
-    if not history or len(history) == 0:
-        return question
-
-    PRONOUN_OR_FOLLOWUP_RE = re.compile(
-        r"\b(it|its|they|their|them|he|him|his|she|her|this|that|these|those|first\s+one|second\s+one|last\s+one|second\s+role|first\s+role|previous\s+role|other\s+role|former|latter)\b|^(what\s+about|how\s+about|what\s+if|and\s+what|tell\s+me\s+more|elaborate|explain\s+more|why\?|when\?|where\?|which\s+one\?)\b",
-        re.IGNORECASE,
-    )
-
-    clean_q = question.strip()
-    if not PRONOUN_OR_FOLLOWUP_RE.search(clean_q) and len(clean_q.split()) >= 6:
-        return question
-
-    if not llm.is_configured() or not llm.client:
-        return question
-
-    if llm.client is None:
+    clean_q = _should_rewrite_query(question, history, llm)
+    if clean_q is None or llm.client is None:
         return question
 
     try:
@@ -93,21 +96,6 @@ def rewrite_query_for_retrieval(question: str, history: Optional[List[Dict[str, 
         logger.warning(f"Query rewrite fallback to original: {e}")
 
     return question
-
-
-def _should_rewrite_query(question: str, history: Optional[List[Dict[str, str]]], llm: LLMService) -> Optional[str]:
-    if not history or len(history) == 0:
-        return None
-    pronoun_re = re.compile(
-        r"\b(it|its|they|their|them|he|him|his|she|her|this|that|these|those|first\s+one|second\s+one|last\s+one|second\s+role|first\s+role|previous\s+role|other\s+role|former|latter)\b|^(what\s+about|how\s+about|what\s+if|and\s+what|tell\s+me\s+more|elaborate|explain\s+more|why\?|when\?|where\?|which\s+one\?)\b",
-        re.IGNORECASE,
-    )
-    clean_q = question.strip()
-    if not pronoun_re.search(clean_q) and len(clean_q.split()) >= 6:
-        return None
-    if not llm.is_configured():
-        return None
-    return clean_q
 
 
 def _build_rewrite_messages(clean_q: str, history: Optional[List[Dict[str, str]]]) -> List[Any]:

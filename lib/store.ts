@@ -4,7 +4,46 @@
  */
 
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { persist, createJSONStorage, type StateStorage } from "zustand/middleware";
+
+function createSafeStorage(): StateStorage {
+  const memory = new Map<string, string>();
+  const getBrowserStorage = (): Storage | null => {
+    try {
+      if (typeof window !== "undefined" && window.localStorage) {
+        const testKey = "__veridocs_storage_test__";
+        window.localStorage.setItem(testKey, "1");
+        window.localStorage.removeItem(testKey);
+        return window.localStorage;
+      }
+    } catch {
+      // Fallback to in-memory storage when localStorage is unavailable (SSR, private mode, opaque origins)
+    }
+    return null;
+  };
+  return {
+    getItem: (name) => {
+      const store = getBrowserStorage();
+      return store ? store.getItem(name) : (memory.get(name) ?? null);
+    },
+    setItem: (name, value) => {
+      const store = getBrowserStorage();
+      if (store) {
+        store.setItem(name, value);
+      } else {
+        memory.set(name, value);
+      }
+    },
+    removeItem: (name) => {
+      const store = getBrowserStorage();
+      if (store) {
+        store.removeItem(name);
+      } else {
+        memory.delete(name);
+      }
+    },
+  };
+}
 import type {
   CitationInfo,
   SourceInfo,
@@ -310,6 +349,7 @@ export const useAppStore = create<AppState>()(
     }),
     {
       name: "veridocs-workspace-storage",
+      storage: createJSONStorage(() => createSafeStorage()),
       partialize: (state) => ({
         sessionId: state.sessionId,
         files: state.files,
