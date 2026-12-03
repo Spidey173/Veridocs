@@ -49,6 +49,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY --from=builder /install /install
 COPY --from=builder /root/.cache /root/.cache
+COPY alembic.ini ./
 COPY public/ /app/public/
 COPY backend/ /app/backend/
 
@@ -59,5 +60,5 @@ EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
     CMD curl -f http://localhost:8000/api/health || exit 1
 
-# Default command runs FastAPI server; worker service overrides with worker command
-CMD ["sh", "-c", "uvicorn backend.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+# Default command runs FastAPI server (set WEB_CONCURRENCY > 1 only with PostgreSQL + Redis)
+CMD ["sh", "-c", "uvicorn backend.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers ${WEB_CONCURRENCY:-1}"]

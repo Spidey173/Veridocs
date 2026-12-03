@@ -88,6 +88,10 @@ class HealthResponse(BaseModel):
     llm_configured: bool
     active_sessions: int
     embedding_model_loaded: bool
+    database_backend: str = "sqlite"
+    database_connected: bool = True
+    redis_connected: bool = False
+    rate_limiter_backend: str = "memory"
 
 
 class SummaryRequest(BaseModel):
