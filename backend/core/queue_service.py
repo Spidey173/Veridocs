@@ -42,6 +42,13 @@ def get_redis_client():
     return _redis_client
 
 
+def reset_redis_client() -> None:
+    """Reset cached Redis connection state (primarily for tests)."""
+    global _redis_client, _redis_checked
+    _redis_client = None
+    _redis_checked = False
+
+
 def publish_status_event(document_id: str, event_data: Dict[str, Any]):
     """Publish a status transition event to Redis or in-memory queues."""
     event_data["timestamp"] = event_data.get("timestamp", time.time())

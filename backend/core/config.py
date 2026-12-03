@@ -109,14 +109,24 @@ class Settings:
         self.MAX_PDF_PAGES: int = int(os.getenv("MAX_PDF_PAGES", "50"))
         self.ALLOWED_EXTENSIONS: Set[str] = {".pdf", ".txt", ".png", ".jpg", ".jpeg", ".tiff", ".tif", ".docx", ".doc"}
 
-        # 7. Rate limiting constraints
+        # 7. Rate limiting & trusted proxy constraints
         self.RATE_LIMIT_QUERY_PER_HOUR: int = int(os.getenv("RATE_LIMIT_QUERY_PER_HOUR", "20"))
         self.RATE_LIMIT_UPLOAD_PER_HOUR: int = int(os.getenv("RATE_LIMIT_UPLOAD_PER_HOUR", "10"))
+        self.REDIS_RATE_LIMIT_ENABLED: bool = os.getenv("REDIS_RATE_LIMIT_ENABLED", "true").lower() in (
+            "true",
+            "1",
+            "yes",
+        )
+        raw_proxies = os.getenv("TRUSTED_PROXIES", "").strip()
+        self.TRUSTED_PROXIES: List[str] = [p.strip() for p in raw_proxies.split(",") if p.strip()]
 
         # 8. CORS
-        raw_origins = (
-            os.getenv("FRONTEND_ORIGIN") or os.getenv("CORS_ORIGINS") or "http://localhost:3000,http://127.0.0.1:3000"
-        )
+        frontend_origin_env = os.getenv("FRONTEND_ORIGIN")
+        cors_origins_env = os.getenv("CORS_ORIGINS")
+        if frontend_origin_env is None and cors_origins_env is None:
+            raw_origins = "http://localhost:3000,http://127.0.0.1:3000"
+        else:
+            raw_origins = (frontend_origin_env or "").strip() or (cors_origins_env or "").strip()
         self.CORS_ORIGINS: List[str] = [o.strip() for o in raw_origins.split(",") if o.strip()]
 
         # 9. Vision & Multimodal Configuration
@@ -127,7 +137,7 @@ class Settings:
         self.VISION_MODEL: str = os.getenv("VISION_MODEL", "gpt-4o-mini").strip()
         self.MAX_VISION_PAGES_PER_DOC: int = int(os.getenv("MAX_VISION_PAGES_PER_DOC", "5"))
         self.MAX_VISION_TOKENS_PER_DOC: int = int(os.getenv("MAX_VISION_TOKENS_PER_DOC", "15000"))
-        self.VISION_ENABLED: bool = os.getenv("VISION_ENABLED", "true").lower() in ("true", "1", "yes")
+        self.VISION_ENABLED: bool = os.getenv("VISION_ENABLED", "false").lower() in ("true", "1", "yes")
         self.VISION_DPI: int = int(os.getenv("VISION_DPI", "150"))
 
         # 10. Document Classification & Structured Schema Extraction
@@ -141,7 +151,7 @@ class Settings:
 
         # 12. NLI Verification Layer
         self.NLI_MODEL: str = os.getenv("NLI_MODEL", "cross-encoder/nli-deberta-v3-mini").strip()
-        self.NLI_ENABLED: bool = os.getenv("NLI_ENABLED", "true").lower() in ("true", "1", "yes")
+        self.NLI_ENABLED: bool = os.getenv("NLI_ENABLED", "false").lower() in ("true", "1", "yes")
 
         # 13. Contract Comparison Configuration
         self.COMPARISON_SIMILARITY_THRESHOLD: float = float(os.getenv("COMPARISON_SIMILARITY_THRESHOLD", "0.72"))
