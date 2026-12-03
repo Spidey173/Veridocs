@@ -5,10 +5,14 @@ Evaluates character accuracy, table cell accuracy, and OCR vs text-layer breakdo
 Outputs results table to console and writes evals/results.md.
 """
 
-import sys
+import importlib.metadata as importlib_metadata
+import platform
 import re
+import shutil
+import subprocess
+import sys
 from pathlib import Path
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 
 # Ensure backend is on sys.path
 repo_root = Path(__file__).resolve().parent.parent
@@ -169,6 +173,12 @@ def run_evaluation() -> Dict[str, Any]:
     pages_ocr = 0
     pages_text_layer = 0
 
+    scanned_fixtures = 0
+    successful_ocr_extractions = 0
+    failed_ocr_extractions = 0
+    text_layer_accuracies: List[float] = []
+    ocr_accuracies: List[float] = []
+
     for fixture_name, gt in GROUND_TRUTH.items():
         fixture_path = FIXTURES_DIR / fixture_name
         if not fixture_path.exists():
@@ -188,16 +198,36 @@ def run_evaluation() -> Dict[str, Any]:
         char_acc = compute_char_accuracy(extracted_text, gt["text"])
         cell_acc = compute_cell_accuracy(all_tables, gt["tables"])
 
+        is_scanned = bool(gt.get("expected_ocr"))
+        if is_scanned:
+            scanned_fixtures += 1
+            if extracted_text.strip():
+                successful_ocr_extractions += 1
+            else:
+                failed_ocr_extractions += 1
+            ocr_accuracies.append(char_acc)
+        else:
+            text_layer_accuracies.append(char_acc)
+
         results.append(
             {
                 "fixture": fixture_name,
                 "pages": parsed.total_pages,
+                "expected_ocr": is_scanned,
                 "char_accuracy": round(char_acc * 100, 1),
                 "cell_accuracy": round(cell_acc * 100, 1) if gt["tables"] else "N/A",
                 "extraction_methods": f"{doc_text_pages} Text / {doc_ocr_pages} OCR",
                 "tables_found": len(all_tables),
             }
         )
+
+    all_acc = [r["char_accuracy"] for r in results]
+    overall_mean_char_acc = round(sum(all_acc) / len(all_acc), 1) if all_acc else 0.0
+    text_mean_char_acc = (
+        round((sum(text_layer_accuracies) / len(text_layer_accuracies)) * 100, 1) if text_layer_accuracies else 0.0
+    )
+    ocr_mean_char_acc = round((sum(ocr_accuracies) / len(ocr_accuracies)) * 100, 1) if ocr_accuracies else 0.0
+    ocr_success_rate = round((successful_ocr_extractions / scanned_fixtures) * 100, 1) if scanned_fixtures else 0.0
 
     return {
         "items": results,
@@ -206,15 +236,76 @@ def run_evaluation() -> Dict[str, Any]:
             "total_pages": total_pages,
             "pages_ocr": pages_ocr,
             "pages_text_layer": pages_text_layer,
+            "scanned_fixtures": scanned_fixtures,
+            "successful_ocr_extractions": successful_ocr_extractions,
+            "failed_ocr_extractions": failed_ocr_extractions,
+            "scanned_extraction_success_rate": ocr_success_rate,
+            "scanned_mean_char_accuracy": ocr_mean_char_acc,
+            "text_layer_mean_char_accuracy": text_mean_char_acc,
+            "overall_mean_char_accuracy": overall_mean_char_acc,
         },
+        "environment": _collect_environment_versions(),
     }
 
 
+def _get_tesseract_version() -> Optional[str]:
+    tess_bin = shutil.which("tesseract") or (
+        "/opt/homebrew/bin/tesseract" if Path("/opt/homebrew/bin/tesseract").exists() else None
+    )
+    if not tess_bin:
+        return None
+    try:
+        res = subprocess.run([tess_bin, "--version"], capture_output=True, text=True, timeout=5)
+        first_line = (res.stdout or res.stderr or "").strip().splitlines()[0]
+        return first_line.strip() or tess_bin
+    except Exception:
+        return tess_bin
+
+
+def _pkg_version(name: str) -> str:
+    try:
+        return importlib_metadata.version(name)
+    except importlib_metadata.PackageNotFoundError:
+        return "not installed"
+
+
+def _collect_environment_versions() -> Dict[str, str]:
+    return {
+        "python": platform.python_version(),
+        "platform": platform.platform(),
+        "tesseract_binary": _get_tesseract_version() or "not installed",
+        "pymupdf": _pkg_version("PyMuPDF"),
+        "pypdf": _pkg_version("pypdf"),
+        "pillow": _pkg_version("Pillow"),
+        "pytesseract": _pkg_version("pytesseract"),
+        "rapidocr_onnxruntime": _pkg_version("rapidocr-onnxruntime"),
+    }
+
+
+def _detect_ocr_engine() -> str:
+    engines: List[str] = []
+    tess_ver = _get_tesseract_version()
+    if tess_ver:
+        engines.append(f"Tesseract OCR ({tess_ver})")
+    try:
+        import rapidocr_onnxruntime  # noqa: F401
+
+        engines.append(f"RapidOCR ({_pkg_version('rapidocr-onnxruntime')})")
+    except Exception:
+        pass
+    return ", ".join(engines) if engines else "None (no local OCR engine installed)"
+
+
 def format_markdown_table(data: Dict[str, Any]) -> str:
+    ocr_engine = _detect_ocr_engine()
+    s = data["summary"]
+    env = data["environment"]
     lines = [
         "# Ingestion Evaluation Benchmark Results",
         "",
         "Evaluation across real digital documents, tables, contracts, and scanned fixtures.",
+        "",
+        f"**Detected OCR Engine:** {ocr_engine}",
         "",
         "| Fixture | Pages | Character Accuracy | Table Cell Accuracy | Method Breakdown | Tables Detected |",
         "| :--- | :---: | :---: | :---: | :---: | :---: |",
@@ -228,20 +319,36 @@ def format_markdown_table(data: Dict[str, Any]) -> str:
             f"| `{item['fixture']}` | {item['pages']} | **{item['char_accuracy']}%** | {cell_acc_str} | {item['extraction_methods']} | {item['tables_found']} |"
         )
 
-    s = data["summary"]
     lines.extend(
         [
             "",
-            "### Ingestion Summary",
+            "### Ingestion & OCR Summary",
             f"- **Total Documents Evaluated**: {s['total_documents']}",
             f"- **Total Pages Processed**: {s['total_pages']}",
             f"- **Pages via Native Text Layer**: {s['pages_text_layer']}",
             f"- **Pages via OCR Fallback**: {s['pages_ocr']}",
+            f"- **Scanned Fixtures (`expected_ocr=True`)**: {s['scanned_fixtures']}",
+            f"- **Successful OCR Extractions**: {s['successful_ocr_extractions']}",
+            f"- **Failed OCR Extractions**: {s['failed_ocr_extractions']}",
+            f"- **Scanned OCR Extraction Success Rate**: {s['scanned_extraction_success_rate']}%",
+            f"- **Scanned Fixtures Mean Character Accuracy**: {s['scanned_mean_char_accuracy']}%",
+            f"- **Digital Text-Layer Mean Character Accuracy**: {s['text_layer_mean_char_accuracy']}%",
+            f"- **Overall Mean Character Accuracy**: {s['overall_mean_char_accuracy']}%",
             "",
-            "> Ground truth evaluated via character-level normalized Levenshtein edit distance and structured cell token matching.",
+            "### Environment & Dependency Versions",
+            f"- **Python**: `{env['python']}`",
+            f"- **OS / Architecture**: `{env['platform']}`",
+            f"- **Tesseract Binary**: `{env['tesseract_binary']}`",
+            f"- **PyMuPDF (`fitz`)**: `{env['pymupdf']}`",
+            f"- **pypdf**: `{env['pypdf']}`",
+            f"- **Pillow**: `{env['pillow']}`",
+            f"- **pytesseract**: `{env['pytesseract']}`",
+            f"- **rapidocr-onnxruntime**: `{env['rapidocr_onnxruntime']}`",
+            "",
+            "> Ground truth evaluated via character-level normalized Levenshtein edit distance and structured cell token matching. Scanned fixtures require a real OCR engine (`tesseract-ocr` / `pytesseract` or optional `rapidocr-onnxruntime`); when unavailable, OCR honestly returns empty output.",
         ]
     )
-    return "\n".join(lines)
+    return "\n".join(lines) + "\n"
 
 
 def main():

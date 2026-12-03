@@ -122,10 +122,10 @@ Every summary is validated against the source clauses: any direct quotations inc
 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `POST` | `/comparisons` | Initiates background contract comparison (`{doc_a, doc_b}`). Returns job ID. |
-| `GET` | `/comparisons/{id}` | Fetches full comparison payload including aligned clauses, redlines, and risk summaries. |
-| `GET` | `/comparisons/{id}/events` | SSE stream providing real-time stage progress updates (`parsing -> aligning -> diffing -> summarizing -> ready`). |
-| `GET` | `/comparisons/{id}/export` | Generates downloadable Markdown executive summary and clause-level redline report. |
+| `POST` | `/api/comparisons` | Initiates background contract comparison (`{doc_a, doc_b}`). Returns job ID. |
+| `GET` | `/api/comparisons/{comparison_id}` | Fetches full comparison payload including aligned clauses, redlines, and risk summaries. |
+| `GET` | `/api/comparisons/{comparison_id}/events` | SSE stream providing real-time stage progress updates (`parsing -> aligning -> diffing -> summarizing -> ready`). |
+| `GET` | `/api/comparisons/{comparison_id}/export` | Generates downloadable Markdown executive summary and clause-level redline report. |
 
 ---
 

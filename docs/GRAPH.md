@@ -33,7 +33,7 @@ flowchart TD
     subgraph Application["Graph Applications"]
         ROUTER["Graph-Aware QA Router (backend/graph/router.py)"]
         EXPLORER["Interactive SVG Graph Explorer (components/workspace/GraphViewer.tsx)"]
-        CROSS_DOC["Cross-Document Network Query API (/graph?entity=...)"]
+        CROSS_DOC["Cross-Document Network Query API (/api/graph?entity=...)"]
     end
 
     ENTITIES & SCHEMAS & CLAUSES --> SUFFIX --> FUZZY --> CANONICAL
@@ -128,8 +128,8 @@ When relational intent is detected:
 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `GET` | `/documents/{id}/graph` | Retrieves graph nodes, edges, entity counts, and statistics for a specific document. |
-| `GET` | `/graph?entity=...` | Cross-document entity search. Returns multi-document network subgraphs centered on the requested entity. |
+| `GET` | `/api/documents/{document_id}/graph` | Retrieves graph nodes, edges, entity counts, and statistics for a specific document. |
+| `GET` | `/api/graph?entity=...` | Cross-document entity search. Returns multi-document network subgraphs centered on the requested entity. |
 
 ---
 

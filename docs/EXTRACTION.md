@@ -118,6 +118,6 @@ If either equation fails to balance within the \$0.05 tolerance, the respective 
 ## 4. User Corrections and Auditing
 
 - Model outputs are **never** overwritten in place.
-- User manual overrides submitted via `PUT /documents/{id}/extraction` are stored separately in the `user_edits` JSON column.
+- User manual overrides submitted via `PUT /api/documents/{document_id}/extraction` are stored separately in the `user_edits` JSON column.
 - The UI displays both model-derived values and human-audited values side by side.
 

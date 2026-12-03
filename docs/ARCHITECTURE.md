@@ -30,7 +30,7 @@ flowchart LR
 - **Validation (`router.py`)**: Checks extension allowlist, streams uploads up to `MAX_FILE_SIZE_MB`, rejects `.doc` cleanly if LibreOffice is unavailable, and verifies magic bytes (`%PDF`, ZIP + `[Content_Types].xml`/`word/` for `.docx`, PNG/JPEG/TIFF headers, plain UTF-8 for `.txt`).
 - **Format Extraction**:
   - **PDF**: `docling_backend.py` (when installed) or `pymupdf_backend.py` (PyMuPDF `fitz` with `pypdf` fallback). Pages whose extracted text is below `OCR_TEXT_LAYER_MIN_CHARS` trigger `RapidOCR` when `OCR_FALLBACK=true`.
-  - **DOCX / DOC**: `docx_backend.py` parses paragraphs, heading styles (`Heading 1..4`), and tables via `python-docx`. When LibreOffice headless (`soffice`) is present, `.doc` files are converted to `.docx`/`.pdf` and `.docx` files render as paginated PDFs in the viewer; otherwise the workspace falls back to paginated text rendering via `/documents/{session_id}/text`.
+  - **DOCX / DOC**: `docx_backend.py` parses paragraphs, heading styles (`Heading 1..4`), and tables via `python-docx`. When LibreOffice headless (`soffice`) is present, `.doc` files are converted to `.docx`/`.pdf` and `.docx` files render as paginated PDFs in the viewer; otherwise the workspace falls back to paginated text rendering via `/api/documents/{session_id}/text`.
   - **Images**: PNG/JPG/TIFF files are converted to single-page PDFs with ReportLab (`convert_image_to_pdf`) and processed through `RapidOCR`.
 
 ### 2. Chunking & Section Hierarchy (`backend/services/pdf_processor.py`, `backend/services/ingestion/headings.py`)
