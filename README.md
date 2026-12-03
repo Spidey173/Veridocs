@@ -13,8 +13,6 @@ Veridocs is a full-stack document intelligence and verification workspace for co
 
 ## Demo
 
-Live demo: *Not deployed to a public host (runs locally via Docker Compose or `npm run dev`).*
-
 ![Veridocs Workspace](docs/demo.png)
 
 ---
@@ -26,7 +24,7 @@ Live demo: *Not deployed to a public host (runs locally via Docker Compose or `n
 - **Schema Extraction & Anomaly Flags (`GET /api/documents/{document_id}/extraction`, `/flags`)**: Extracts domain-specific schemas (contracts, invoices, research papers, resumes) with verbatim quote checks, arithmetic invoice balancing (`subtotal + tax == total`), manual audit overrides (`user_edits` preserved separately), and rule-based financial/temporal anomaly flags.
 - **Clause-Level Contract Comparison (`POST /api/comparisons`)**: Segments clauses, aligns sections via cosine cost matrices and the Hungarian algorithm (`scipy.optimize.linear_sum_assignment`), computes word-level redline diffs, and exports Markdown redline reports.
 - **Entity Knowledge Graph & Workspace Analytics (`GET /api/documents/{document_id}/graph`, `GET /api/analytics`)**: Resolves party aliases via legal-suffix stripping + `rapidfuzz`, answers relational queries via graph context injection, and aggregates daily workspace analytics.
-- **Bring Your Own Key (BYOK)**: Optional browser-stored OpenAI/Groq key passed per request in `X-User-API-Key` to bypass public demo rate quotas without persisting user keys server-side.
+- **Bring Your Own Key (BYOK)**: Optional browser-stored OpenAI/Groq key passed per query request in `X-LLM-API-Key` (with `X-OpenAI-Key` accepted as a supported alias) to bypass public demo query rate quotas without persisting user keys server-side.
 
 ---
 
@@ -83,19 +81,32 @@ docker compose up --build
 
 ### Option 2: Local Development (SQLite + ThreadPoolExecutor Fallbacks)
 
-```bash
-# 1. Install Python dependencies (Python 3.11)
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-# Optional system deps for OCR & Office PDF preview:
-# macOS: brew install tesseract libreoffice
-# Ubuntu/Debian: sudo apt-get install -y tesseract-ocr tesseract-ocr-eng libreoffice-writer
+Prerequisites: **Node.js >= 20** (pinned in [`.nvmrc`](.nvmrc)) and **Python 3.11** (pinned in [`.python-version`](.python-version)).
 
-# 2. Install frontend dependencies & run both servers
+```bash
+# Runs across macOS, Linux, and Windows (auto-bootstraps .venv via scripts/dev.js)
 npm ci
 npm run dev
 ```
+
+Or create/manage the virtualenv manually before starting:
+
+```bash
+# macOS / Linux
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+
+# Windows (PowerShell)
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
+
+- **Optional system dependencies for OCR & Office PDF preview**:
+  - macOS: `brew install tesseract libreoffice`
+  - Ubuntu/Debian: `sudo apt-get install -y tesseract-ocr tesseract-ocr-eng libreoffice-writer`
+  - Windows: install Tesseract OCR / LibreOffice and set `TESSERACT_CMD` / `LIBREOFFICE_BIN` in `.env` if those binaries are not on your `PATH`.
 
 See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for testing, profiling, and linting commands (`make lint`, `make test`, `make build`).
 
@@ -126,7 +137,7 @@ Container configuration, persistent storage requirements, and BYOK operational n
   - Strict `session_id` format checks, filename sanitization (255-char cap, null-byte and separator stripping), 15 MB size limits, 50-page PDF caps, and extension-to-magic-byte verification at upload boundaries (`backend/services/ingestion/router.py`).
   - Distributed Redis Lua sliding-window rate limiter with automatic in-memory fallback (`backend/core/rate_limiter.py`) and anti-spoofing right-to-left `TRUSTED_PROXIES` IP resolution. Note: when Redis is disabled or unreachable, rate limits revert to per-process memory and are not shared across multiple workers.
   - Non-leaking HTTP 500 error responses on `/api/query`, `/api/query/stream`, and `/api/documents/{document_id}/report`.
-  - BYOK API keys reside in browser `localStorage` only and travel via `X-User-API-Key` without server-side persistence or logging (always deploy behind TLS in production).
+  - BYOK API keys reside in browser `localStorage` only and travel per query request via `X-LLM-API-Key` (with `X-OpenAI-Key` supported as an alias) without server-side persistence or logging (always deploy behind TLS in production).
   - Standards-compliant CORS handling (`build_cors_config()` never combines wildcard `*` with `allow_credentials=True`).
 - **Scope Limitations (Single-Workspace Demo)**:
   - Endpoints do not currently enforce user authentication, RBAC, or per-user tenant isolation. Any caller possessing a `session_id` or `document_id` can access or modify that resource.

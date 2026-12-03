@@ -47,9 +47,9 @@ docker compose exec api alembic upgrade head
 ## 3. BYOK (Bring Your Own Key) Security & Operations
 
 - **Storage boundary**: User-supplied OpenAI/Groq keys are stored solely in browser `localStorage` (`veridocs_user_api_key`).
-- **Transport**: Keys are sent per-request via the `X-User-API-Key` header (`POST /api/upload`, `POST /api/query`, `POST /api/query/stream`) — never persisted to PostgreSQL, SQLite, Redis, or server disk, and never written to structured application logs.
-- **Rate-limit bypass behavior**: Requests carrying a valid `X-User-API-Key` bypass the shared IP rate limiter quota (`RATE_LIMIT_QUERY_PER_HOUR`, `RATE_LIMIT_UPLOAD_PER_HOUR`).
+- **Transport**: Keys are sent per-request via the primary `X-LLM-API-Key` header (the backend also accepts `X-OpenAI-Key` as a supported alias, along with optional `X-LLM-Base-Url` and `X-LLM-Model` overrides) on query endpoints (`POST /api/query`, `POST /api/query/stream`) — never persisted to PostgreSQL, SQLite, Redis, or server disk, and never written to structured application logs.
+- **Rate-limit bypass behavior**: Query requests carrying `X-LLM-API-Key` (or `X-OpenAI-Key`) bypass the shared IP query rate limiter quota (`RATE_LIMIT_QUERY_PER_HOUR`).
 - **Production checklist**:
-  - Terminate TLS (`https://`) at your reverse proxy before exposing Veridocs outside localhost so `X-User-API-Key` is encrypted in transit.
-  - Ensure reverse-proxy access logs do **not** log `X-User-API-Key` headers.
+  - Terminate TLS (`https://`) at your reverse proxy before exposing Veridocs outside localhost so `X-LLM-API-Key` and `X-OpenAI-Key` headers are encrypted in transit.
+  - Ensure reverse-proxy access logs do **not** log `X-LLM-API-Key` or `X-OpenAI-Key` headers.
   - Configure server default LLM keys (`LLM_API_KEY` / `GROQ_API_KEY`) with spending caps when running shared demos.
