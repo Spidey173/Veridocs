@@ -6,7 +6,7 @@ Create Date: 2026-11-25 00:00:00.000000
 
 """
 
-from typing import Sequence, Union
+from typing import Any, List, Sequence, Union
 from alembic import op
 import sqlalchemy as sa
 
@@ -26,7 +26,7 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     # 1. Create clauses table
-    clause_columns = [
+    clause_columns: List[Any] = [
         sa.Column("id", sa.String(length=36), nullable=False),
         sa.Column("document_id", sa.String(length=36), nullable=False),
         sa.Column("clause_index", sa.Integer(), nullable=False, server_default="0"),

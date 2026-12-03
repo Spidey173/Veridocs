@@ -1,10 +1,10 @@
 """
 Contract comparison routes for Veridocs.
 Endpoints:
-- POST /comparisons: Enqueues background pairwise contract comparison
-- GET /comparisons/{id}: Returns comparison status, redlines, and risk summary
-- GET /comparisons/{id}/events: SSE stream for live comparison progress
-- GET /comparisons/{id}/export: Exports comparison redline and risk report to Markdown
+- POST /api/comparisons: Enqueues background pairwise contract comparison
+- GET /api/comparisons/{comparison_id}: Returns comparison status, redlines, and risk summary
+- GET /api/comparisons/{comparison_id}/events: SSE stream for live comparison progress
+- GET /api/comparisons/{comparison_id}/export: Exports comparison redline and risk report to Markdown
 """
 
 import logging
@@ -22,11 +22,10 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["comparisons"])
 
 
-@router.post("/comparisons")
 @router.post("/api/comparisons")
 async def create_comparison(request: Request, payload: Dict[str, Any] = Body(...)):
     """
-    POST /comparisons: Creates a new comparison job between doc_a and doc_b,
+    POST /api/comparisons: Creates a new comparison job between doc_a and doc_b,
     enqueues the background analysis task, and returns immediately with the job id.
     """
     doc_a_id = payload.get("doc_a")
@@ -62,11 +61,10 @@ async def create_comparison(request: Request, payload: Dict[str, Any] = Body(...
     }
 
 
-@router.get("/comparisons/{comparison_id}")
 @router.get("/api/comparisons/{comparison_id}")
 async def get_comparison_status(comparison_id: str):
     """
-    GET /comparisons/{id}: Returns current status and full diff analysis payload.
+    GET /api/comparisons/{comparison_id}: Returns current status and full diff analysis payload.
     """
     with database.get_db() as db:
         comp = db.query(Comparison).filter(Comparison.id == comparison_id).first()
@@ -75,27 +73,27 @@ async def get_comparison_status(comparison_id: str):
         return comp.to_dict()
 
 
-@router.get("/comparisons/{comparison_id}/events")
 @router.get("/api/comparisons/{comparison_id}/events")
 async def get_comparison_events(comparison_id: str):
     """
-    GET /comparisons/{id}/events: Server-Sent Events (SSE) live stream
+    GET /api/comparisons/{comparison_id}/events: Server-Sent Events (SSE) live stream
     of comparison pipeline stage transitions.
     """
     with database.get_db() as db:
         comp = db.query(Comparison).filter(Comparison.id == comparison_id).first()
         if not comp:
             raise HTTPException(status_code=404, detail=f"Comparison '{comparison_id}' not found.")
+        comp_status = comp.status
 
-    async def event_generator():
+    def event_generator():
         yield format_sse(
-            {"comparison_id": comparison_id, "status": comp.status, "stage_message": "Subscribed to comparison events"}
+            {"comparison_id": comparison_id, "status": comp_status, "stage_message": "Subscribed to comparison events"}
         )
-        if comp.status in ("ready", "failed"):
-            yield format_sse({"comparison_id": comparison_id, "status": comp.status, "stage_message": "Completed"})
+        if comp_status in ("ready", "failed"):
+            yield format_sse({"comparison_id": comparison_id, "status": comp_status, "stage_message": "Completed"})
             return
 
-        async for event in subscribe_status_events(comparison_id):
+        for event in subscribe_status_events(comparison_id):
             yield format_sse(event)
             if event.get("status") in ("ready", "failed"):
                 break
@@ -103,11 +101,10 @@ async def get_comparison_events(comparison_id: str):
     return sse_response(event_generator())
 
 
-@router.get("/comparisons/{comparison_id}/export")
 @router.get("/api/comparisons/{comparison_id}/export")
 async def export_comparison(comparison_id: str):
     """
-    GET /comparisons/{id}/export: Exports comparison redline and risk report to Markdown.
+    GET /api/comparisons/{comparison_id}/export: Exports comparison redline and risk report to Markdown.
     """
     with database.get_db() as db:
         comp = db.query(Comparison).filter(Comparison.id == comparison_id).first()

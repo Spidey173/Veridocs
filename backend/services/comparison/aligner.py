@@ -107,9 +107,9 @@ class ClauseAligner:
             cost_matrix = np.zeros((len(unmatched_a), len(unmatched_b)), dtype=np.float32)
 
             for row_idx, idx_a in enumerate(unmatched_a):
-                emb_a = clauses_a[idx_a].get("embedding")
+                emb_a: List[float] = clauses_a[idx_a].get("embedding") or []
                 for col_idx, idx_b in enumerate(unmatched_b):
-                    emb_b = clauses_b[idx_b].get("embedding")
+                    emb_b: List[float] = clauses_b[idx_b].get("embedding") or []
                     sim = compute_cosine_similarity(emb_a, emb_b)
                     cost_matrix[row_idx, col_idx] = 1.0 - sim
 
@@ -178,8 +178,8 @@ class ClauseAligner:
         text_b = clause_b.get("text", "").strip()
 
         if similarity is None:
-            emb_a = clause_a.get("embedding")
-            emb_b = clause_b.get("embedding")
+            emb_a: List[float] = clause_a.get("embedding") or []
+            emb_b: List[float] = clause_b.get("embedding") or []
             similarity = compute_cosine_similarity(emb_a, emb_b)
 
         relative_shift = abs(idx_a - idx_b)

@@ -86,7 +86,7 @@ class GraphQARouter:
         for idx, edge in enumerate(edges):
             src_name = node_map.get(edge.source_id, edge.source_id)
             tgt_name = node_map.get(edge.target_id, edge.target_id)
-            fname = doc_names.get(edge.document_id, "document.pdf")
+            fname = doc_names.get(edge.document_id, "document.pdf") if edge.document_id else "document.pdf"
             p_num = edge.page_number or 1
 
             fact_text = (

@@ -4,17 +4,20 @@ Works with any hosted OpenAI endpoint (OpenAI, Groq, DeepSeek, etc.) or local Ol
 No external provider-specific SDK bloat.
 """
 
+import asyncio
+import inspect
 import re
 import threading
 import logging
 from typing import List, Dict, Any, Optional, AsyncGenerator, Tuple
-from openai import OpenAI
+from openai import OpenAI, AsyncOpenAI
 
 from core.config import get_settings
 
 logger = logging.getLogger(__name__)
 
 _CLIENT_CACHE: Dict[Tuple[str, str], OpenAI] = {}
+_ASYNC_CLIENT_CACHE: Dict[Tuple[str, str], AsyncOpenAI] = {}
 _CLIENT_CACHE_LOCK = threading.Lock()
 
 
@@ -32,6 +35,23 @@ def _get_cached_openai_client(base_url: str, api_key: str) -> OpenAI:
                 timeout=30.0,
             )
             _CLIENT_CACHE[key] = client
+        return client
+
+
+def _get_cached_async_openai_client(base_url: str, api_key: str) -> AsyncOpenAI:
+    key = (base_url or "", api_key or "not-needed")
+    client = _ASYNC_CLIENT_CACHE.get(key)
+    if client is not None:
+        return client
+    with _CLIENT_CACHE_LOCK:
+        client = _ASYNC_CLIENT_CACHE.get(key)
+        if client is None:
+            client = AsyncOpenAI(
+                base_url=key[0] or None,
+                api_key=key[1],
+                timeout=30.0,
+            )
+            _ASYNC_CLIENT_CACHE[key] = client
         return client
 
 
@@ -82,12 +102,15 @@ class LLMService:
         self.max_tokens = settings.LLM_MAX_TOKENS
 
         self.client: Optional[OpenAI] = None
+        self.async_client: Optional[AsyncOpenAI] = None
         if self.is_configured():
             try:
                 self.client = _get_cached_openai_client(self.base_url, self.api_key or "not-needed")
+                self.async_client = _get_cached_async_openai_client(self.base_url, self.api_key or "not-needed")
             except Exception as e:
                 logger.error(f"Failed to initialize OpenAI client: {e}")
                 self.client = None
+                self.async_client = None
 
     def is_configured(self) -> bool:
         """Check if LLM credentials/endpoint are configured."""
@@ -100,7 +123,7 @@ class LLMService:
 
     def _build_messages(
         self, question: str, chunks: List[Dict[str, Any]], history: Optional[List[Dict[str, str]]] = None
-    ) -> List[Dict[str, str]]:
+    ) -> List[Any]:
         """Construct messages payload including system prompt, context chunks, and history."""
         context_parts = []
         for i, c in enumerate(chunks):
@@ -158,8 +181,8 @@ class LLMService:
     async def generate_answer_stream(
         self, question: str, chunks: List[Dict[str, Any]], history: Optional[List[Dict[str, str]]] = None
     ) -> AsyncGenerator[str, None]:
-        """Stream answer tokens from the configured LLM."""
-        if not self.is_configured() or not self.client:
+        """Stream answer tokens asynchronously from the configured LLM using AsyncOpenAI."""
+        if not self.is_configured() or not self.async_client:
             yield (
                 "⚠️ **No LLM is configured.**\n\n"
                 "To enable streaming answers, configure your credentials in `.env` or click the **API Key** button in the header:\n\n"
@@ -182,13 +205,14 @@ class LLMService:
             return
 
         messages = self._build_messages(question, chunks, history)
+        stream: Any = None
         try:
             extra_body = {}
             if "groq.com" in self.base_url and "gpt-oss" in self.model:
                 extra_body["reasoning_format"] = "hidden"
                 extra_body["reasoning_effort"] = "low"
 
-            stream = self.client.chat.completions.create(
+            stream = await self.async_client.chat.completions.create(
                 model=self.model,
                 messages=messages,
                 temperature=self.temperature,
@@ -197,7 +221,7 @@ class LLMService:
                 extra_body=extra_body if extra_body else None,
             )
             marker_buf = ""
-            for chunk in stream:
+            async for chunk in stream:
                 if chunk.choices and len(chunk.choices) > 0:
                     delta = chunk.choices[0].delta
                     if delta and delta.content:
@@ -222,9 +246,21 @@ class LLMService:
                 cleaned_tail = strip_raw_markers(marker_buf)
                 if cleaned_tail:
                     yield cleaned_tail
+        except asyncio.CancelledError:
+            raise
         except Exception as e:
             logger.error(f"Streaming failed: {e}")
             yield f"\n\n[Error from LLM provider: {str(e)}]"
+        finally:
+            if stream is not None:
+                close_fn = getattr(stream, "close", None) or getattr(stream, "aclose", None)
+                if callable(close_fn):
+                    try:
+                        res = close_fn()
+                        if inspect.isawaitable(res):
+                            await res
+                    except Exception as close_err:
+                        logger.debug(f"Stream cleanup skipped: {close_err}")
 
 
 def get_llm_service(

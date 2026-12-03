@@ -6,7 +6,7 @@ Create Date: 2026-11-24 12:00:00.000000
 
 """
 
-from typing import Sequence, Union
+from typing import Any, List, Sequence, Union
 from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
@@ -60,7 +60,7 @@ def upgrade() -> None:
     op.create_index("idx_pages_document_page", "pages", ["document_id", "page_number"], unique=False)
 
     # 4. Create chunks table
-    chunks_cols = [
+    chunks_cols: List[Any] = [
         sa.Column("id", sa.String(length=36), nullable=False),
         sa.Column("document_id", sa.String(length=36), nullable=True),
         sa.Column("session_id", sa.String(length=64), nullable=True),

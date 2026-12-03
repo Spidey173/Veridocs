@@ -10,9 +10,10 @@ import logging
 from typing import Optional, Dict, Any, List
 
 try:
-    import openai
+    import openai as _openai
 except ImportError:
-    openai = None
+    _openai = None  # type: ignore[assignment]
+openai: Any = _openai
 from core.config import get_settings
 from core import database
 from services.vision.base import VisionBackend, PageVisionOutput, FigureInfo, SignatureInfo

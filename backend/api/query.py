@@ -22,7 +22,7 @@ from services.vector_store import VectorStore
 from services.llm_service import get_llm_service, LLMService
 from services.verification import extract_citations_from_answer, check_citations
 from services.pdf_processor import validate_question
-from core.rate_limiter import check_rate_limit
+from core.rate_limiter import check_rate_limit, get_client_ip
 from core.sse import format_sse, sse_response
 from core import database
 
@@ -74,28 +74,12 @@ def rewrite_query_for_retrieval(question: str, history: Optional[List[Dict[str, 
     if not llm.is_configured() or not llm.client:
         return question
 
-    try:
-        messages = [
-            {
-                "role": "system",
-                "content": (
-                    "You are a search query rewriter for document retrieval. "
-                    "Given the conversation history, rewrite the user's latest follow-up question "
-                    "into a single self-contained document search query that preserves specific entity names and keywords. "
-                    "Do NOT answer the question. Output ONLY the rewritten search query in 1 short line with no extra text."
-                ),
-            }
-        ]
-        for h in history[-4:]:
-            role = h.get("role", "user")
-            if role in ("user", "assistant"):
-                messages.append({"role": role, "content": h.get("content", "")})
-        messages.append({"role": "user", "content": clean_q})
+    if llm.client is None:
+        return question
 
-        extra_body = {}
-        if "groq.com" in llm.base_url and "gpt-oss" in llm.model:
-            extra_body["reasoning_format"] = "hidden"
-            extra_body["reasoning_effort"] = "low"
+    try:
+        messages = _build_rewrite_messages(clean_q, history)
+        extra_body = _rewrite_extra_body(llm)
 
         res = llm.client.chat.completions.create(
             model=llm.model,
@@ -104,16 +88,98 @@ def rewrite_query_for_retrieval(question: str, history: Optional[List[Dict[str, 
             max_tokens=80,
             extra_body=extra_body if extra_body else None,
         )
-        rewritten = res.choices[0].message.content.strip()
-        rewritten = re.sub(
-            r"^(Rewritten\s*Query|Standalone\s*Query|Query):\s*", "", rewritten, flags=re.IGNORECASE
-        ).strip('"\n ')
-        if rewritten and len(rewritten) > 3:
-            logger.info(f"[Query Rewrite] Original: '{question}' -> Standalone: '{rewritten}'")
-            return rewritten
+        return _parse_rewritten_query(question, res.choices[0].message.content)
     except Exception as e:
         logger.warning(f"Query rewrite fallback to original: {e}")
 
+    return question
+
+
+def _should_rewrite_query(question: str, history: Optional[List[Dict[str, str]]], llm: LLMService) -> Optional[str]:
+    if not history or len(history) == 0:
+        return None
+    pronoun_re = re.compile(
+        r"\b(it|its|they|their|them|he|him|his|she|her|this|that|these|those|first\s+one|second\s+one|last\s+one|second\s+role|first\s+role|previous\s+role|other\s+role|former|latter)\b|^(what\s+about|how\s+about|what\s+if|and\s+what|tell\s+me\s+more|elaborate|explain\s+more|why\?|when\?|where\?|which\s+one\?)\b",
+        re.IGNORECASE,
+    )
+    clean_q = question.strip()
+    if not pronoun_re.search(clean_q) and len(clean_q.split()) >= 6:
+        return None
+    if not llm.is_configured():
+        return None
+    return clean_q
+
+
+def _build_rewrite_messages(clean_q: str, history: Optional[List[Dict[str, str]]]) -> List[Any]:
+    messages: List[Any] = [
+        {
+            "role": "system",
+            "content": (
+                "You are a search query rewriter for document retrieval. "
+                "Given the conversation history, rewrite the user's latest follow-up question "
+                "into a single self-contained document search query that preserves specific entity names and keywords. "
+                "Do NOT answer the question. Output ONLY the rewritten search query in 1 short line with no extra text."
+            ),
+        }
+    ]
+    for h in (history or [])[-4:]:
+        role = h.get("role", "user")
+        if role in ("user", "assistant"):
+            messages.append({"role": role, "content": h.get("content", "")})
+    messages.append({"role": "user", "content": clean_q})
+    return messages
+
+
+def _rewrite_extra_body(llm: LLMService) -> Dict[str, Any]:
+    extra_body: Dict[str, Any] = {}
+    if "groq.com" in llm.base_url and "gpt-oss" in llm.model:
+        extra_body["reasoning_format"] = "hidden"
+        extra_body["reasoning_effort"] = "low"
+    return extra_body
+
+
+def _parse_rewritten_query(original_question: str, content: Optional[str]) -> str:
+    rewritten = (content or "").strip()
+    rewritten = re.sub(r"^(Rewritten\s*Query|Standalone\s*Query|Query):\s*", "", rewritten, flags=re.IGNORECASE).strip(
+        '"\n '
+    )
+    if rewritten and len(rewritten) > 3:
+        logger.info(f"[Query Rewrite] Original: '{original_question}' -> Standalone: '{rewritten}'")
+        return rewritten
+    return original_question
+
+
+async def rewrite_query_for_retrieval_async(
+    question: str, history: Optional[List[Dict[str, str]]], llm: LLMService
+) -> str:
+    """Async version of query rewriting using native AsyncOpenAI client when available."""
+    clean_q = _should_rewrite_query(question, history, llm)
+    if clean_q is None:
+        return question
+
+    if llm.async_client is not None:
+        try:
+            messages = _build_rewrite_messages(clean_q, history)
+            extra_body = _rewrite_extra_body(llm)
+            res = await asyncio.wait_for(
+                llm.async_client.chat.completions.create(
+                    model=llm.model,
+                    messages=messages,
+                    temperature=0.0,
+                    max_tokens=80,
+                    extra_body=extra_body if extra_body else None,
+                ),
+                timeout=10.0,
+            )
+            return _parse_rewritten_query(question, res.choices[0].message.content)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            logger.warning(f"Async query rewrite fallback to original: {e}")
+            return question
+
+    if llm.client is not None:
+        return await asyncio.to_thread(rewrite_query_for_retrieval, question, history, llm)
     return question
 
 
@@ -150,15 +216,18 @@ def _load_cached_summary_report_chunks(session_id: str, active_files: Optional[L
             )
             for s in summaries:
                 fname = doc_map.get(s.document_id, "Document")
+                s_data = s.summary_json or {}
                 parts = []
-                if s.main_purpose:
-                    parts.append(f"Main Purpose: {s.main_purpose}")
-                if s.important_points:
-                    pts = "; ".join(str(p.get("text", p) if isinstance(p, dict) else p) for p in s.important_points[:5])
+                if s_data.get("main_purpose"):
+                    parts.append(f"Main Purpose: {s_data['main_purpose']}")
+                if s_data.get("important_points"):
+                    pts = "; ".join(
+                        str(p.get("text", p) if isinstance(p, dict) else p) for p in s_data["important_points"][:5]
+                    )
                     if pts:
                         parts.append(f"Important Points: {pts}")
-                if s.conclusion:
-                    parts.append(f"Conclusion: {s.conclusion}")
+                if s_data.get("conclusion"):
+                    parts.append(f"Conclusion: {s_data['conclusion']}")
                 if parts:
                     chunks.append(
                         {
@@ -180,16 +249,17 @@ def _load_cached_summary_report_chunks(session_id: str, active_files: Optional[L
             reports = db.query(DocumentReport).filter(DocumentReport.document_id.in_(list(doc_map.keys()))).all()
             for r in reports:
                 fname = doc_map.get(r.document_id, "Document")
+                r_data = r.report_json or {}
                 parts = []
-                if r.executive_summary:
-                    parts.append(f"Executive Summary: {r.executive_summary}")
-                if r.risks:
-                    r_txt = "; ".join(str(x.get("text", x) if isinstance(x, dict) else x) for x in r.risks[:5])
+                if r_data.get("executive_summary"):
+                    parts.append(f"Executive Summary: {r_data['executive_summary']}")
+                if r_data.get("risks"):
+                    r_txt = "; ".join(str(x.get("text", x) if isinstance(x, dict) else x) for x in r_data["risks"][:5])
                     if r_txt:
                         parts.append(f"Key Risks: {r_txt}")
-                if r.important_findings:
+                if r_data.get("important_findings"):
                     f_txt = "; ".join(
-                        str(x.get("text", x) if isinstance(x, dict) else x) for x in r.important_findings[:5]
+                        str(x.get("text", x) if isinstance(x, dict) else x) for x in r_data["important_findings"][:5]
                     )
                     if f_txt:
                         parts.append(f"Findings: {f_txt}")
@@ -357,7 +427,7 @@ async def query_documents(request: Request, body: QueryRequest):
         )
 
     # Abuse protection: Rate limit per IP unless custom key is provided
-    client_ip = request.client.host if request.client else "127.0.0.1"
+    client_ip = get_client_ip(request)
     x_api_key, x_base_url, x_model = _extract_llm_headers(request)
 
     limit_err = check_rate_limit(client_ip, action="query", has_custom_key=bool(x_api_key))
@@ -367,7 +437,7 @@ async def query_documents(request: Request, body: QueryRequest):
     llm = get_llm_service(base_url=x_base_url, api_key=x_api_key, model=x_model)
 
     # 2. Rewrite follow-ups into standalone retrieval query if needed
-    search_query = await asyncio.to_thread(rewrite_query_for_retrieval, body.question, body.history, llm)
+    search_query = await rewrite_query_for_retrieval_async(body.question, body.history, llm)
 
     # 3. Graph-Aware + Vector Retrieval
     chunks, retrieval_strategy, n_graph, n_vec = await _retrieve_chunks_for_query(
@@ -394,7 +464,10 @@ async def query_documents(request: Request, body: QueryRequest):
         raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
         logger.error(f"LLM query failed: {e}")
-        raise HTTPException(status_code=500, detail=f"LLM request error: {str(e)}") from e
+        raise HTTPException(
+            status_code=500,
+            detail="LLM request failed. Please verify your API key, endpoint configuration, and provider availability.",
+        ) from e
 
     # 5. Extract citations and check grounding
     is_system_notice = _is_system_notice_answer(answer, llm)
@@ -435,7 +508,7 @@ async def stream_query_endpoint(request: Request, body: StreamQueryRequest):
         raise HTTPException(status_code=404, detail="Session not found. Please upload documents first.")
 
     # Abuse protection: Rate limit per IP unless custom key is provided
-    client_ip = request.client.host if request.client else "127.0.0.1"
+    client_ip = get_client_ip(request)
     x_api_key, x_base_url, x_model = _extract_llm_headers(request)
 
     limit_err = check_rate_limit(client_ip, action="query", has_custom_key=bool(x_api_key))
@@ -454,7 +527,7 @@ async def stream_query_endpoint(request: Request, body: StreamQueryRequest):
             llm = get_llm_service(base_url=x_base_url, api_key=x_api_key, model=x_model)
 
             # 2. Rewrite follow-ups into standalone query for retrieval
-            search_query = await asyncio.to_thread(rewrite_query_for_retrieval, body.question, body.history, llm)
+            search_query = await rewrite_query_for_retrieval_async(body.question, body.history, llm)
 
             # 3. Graph-Aware + Vector Retrieval
             chunks, retrieval_strategy, n_graph, n_vec = await _retrieve_chunks_for_query(
@@ -496,9 +569,11 @@ async def stream_query_endpoint(request: Request, body: StreamQueryRequest):
 
             yield format_sse({}, event="done")
 
+        except asyncio.CancelledError:
+            raise
         except Exception as e:
             logger.error(f"Error during query stream: {e}", exc_info=True)
-            yield format_sse({"message": str(e)}, event="error")
+            yield format_sse({"message": "An internal error occurred while streaming the response."}, event="error")
             yield format_sse({}, event="done")
 
     return sse_response(event_generator())

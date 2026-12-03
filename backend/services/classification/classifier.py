@@ -9,9 +9,10 @@ import logging
 from typing import Tuple, List, Dict, Any
 
 try:
-    import openai
+    import openai as _openai
 except ImportError:
-    openai = None
+    _openai = None  # type: ignore[assignment]
+openai: Any = _openai
 from core.config import get_settings
 
 logger = logging.getLogger(__name__)

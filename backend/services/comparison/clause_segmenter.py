@@ -57,7 +57,7 @@ class ClauseSegmenter:
         line_stream: List[Tuple[str, int]] = []
         for p in pages_data:
             p_num = getattr(p, "page_number", None) or p.get("page_number", 1)
-            p_text = getattr(p, "text", None) if hasattr(p, "text") else p.get("text", "")
+            p_text = (getattr(p, "text", None) if hasattr(p, "text") else p.get("text", "")) or ""
             lines = p_text.splitlines()
             for line in lines:
                 stripped = line.strip()
@@ -226,8 +226,8 @@ class ClauseSegmenter:
         self, line_stream: List[Tuple[str, int]], document_id: Optional[str] = None
     ) -> List[Dict[str, Any]]:
         """Fallback: Group lines by double-newline paragraphs."""
-        clauses = []
-        current_lines = []
+        clauses: List[Dict[str, Any]] = []
+        current_lines: List[str] = []
         start_p = 1
         end_p = 1
 

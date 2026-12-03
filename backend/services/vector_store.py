@@ -22,6 +22,7 @@ _QUERY_CACHE: Dict[str, np.ndarray] = {}
 _MAX_QUERY_CACHE = 512
 _SEARCH_CACHE: Dict[tuple, List[Dict[str, Any]]] = {}
 _MAX_SEARCH_CACHE = 256
+_RERANKER_MODEL: Any = None
 
 
 def get_query_embedding(query: str) -> np.ndarray:
@@ -123,12 +124,12 @@ def _rerank_candidates(query: str, candidates: List[Dict[str, Any]], top_k: int)
     ce_scores: Optional[List[float]] = None
     if settings.RERANK_ENABLED and len(candidates) > 1:
         try:
+            global _RERANKER_MODEL
             from fastembed.rerank.cross_encoder import TextCrossEncoder
 
-            reranker = getattr(_rerank_candidates, "_model", None)
-            if reranker is None:
-                reranker = TextCrossEncoder(model_name=settings.RERANK_MODEL)
-                _rerank_candidates._model = reranker
+            if _RERANKER_MODEL is None:
+                _RERANKER_MODEL = TextCrossEncoder(model_name=settings.RERANK_MODEL)
+            reranker = _RERANKER_MODEL
             passages = [f"{c.get('section_path') or ''} {c.get('text') or c.get('content') or ''}" for c in candidates]
             ce_scores = list(reranker.rerank(query, passages))
         except Exception as e:

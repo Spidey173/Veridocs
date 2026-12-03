@@ -114,7 +114,7 @@ class SectionTracker:
             median_font_size=median_font_size,
         )
         if is_heading and level is not None:
-            sec_path = self.push(level, clean)
+            sec_path: Optional[str] = self.push(level, clean)
         else:
             sec_path = self.current_path
 

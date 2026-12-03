@@ -11,9 +11,10 @@ import logging
 from typing import Dict, Any, List, Optional
 
 try:
-    import openai
+    import openai as _openai
 except ImportError:
-    openai = None
+    _openai = None  # type: ignore[assignment]
+openai: Any = _openai
 from core.config import get_settings
 
 logger = logging.getLogger(__name__)
@@ -77,8 +78,10 @@ def run_invoice_math_checks(data: Dict[str, Any]) -> None:
             amt = parse_amount(item.get("amount"))
             if amt is not None:
                 calc_sum += amt
-            elif parse_amount(item.get("quantity")) and parse_amount(item.get("unit_price")):
-                calc_sum += parse_amount(item.get("quantity")) * parse_amount(item.get("unit_price"))
+            elif (qty := parse_amount(item.get("quantity"))) is not None and (
+                unit_p := parse_amount(item.get("unit_price"))
+            ) is not None:
+                calc_sum += qty * unit_p
 
         if abs(calc_sum - subtotal_val) > tolerance:
             subtotal_f["math_mismatch"] = True

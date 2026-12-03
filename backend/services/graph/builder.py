@@ -12,7 +12,7 @@ Ensures every edge cites page numbers and verbatim verified quotes.
 import time
 import uuid
 import logging
-from typing import Dict, Any, Optional, Set
+from typing import Dict, Any, List, Optional, Set
 from sqlalchemy.orm import Session
 
 from core.config import get_settings
@@ -126,7 +126,7 @@ class KnowledgeGraphBuilder:
             if isinstance(parties_entry, dict) and "value" in parties_entry:
                 parties_list = parties_entry.get("value") or []
                 p_quote = parties_entry.get("quote", "")
-                p_page = parties_entry.get("page", 1)
+                p_page = int(parties_entry.get("page") or 1)
                 p_text = pages.get(p_page, "")
                 for p_name in parties_list:
                     p_str = str(p_name.get("value") if isinstance(p_name, dict) else p_name).strip()
@@ -340,7 +340,7 @@ class KnowledgeGraphBuilder:
                 continue
             n_id, n_canon, _ = self.resolver.resolve_entity(val_str, node_lbl, existing_db_nodes)
             n_obj = self._get_or_create_node(n_id, node_lbl, val_str, n_canon, doc.id)
-            n_page = item.get("page", fallback_page) if isinstance(item, dict) else fallback_page
+            n_page = int((item.get("page") if isinstance(item, dict) else None) or fallback_page or 1)
             n_quote = (item.get("quote") if isinstance(item, dict) else None) or fallback_quote or val_str
             self._create_edge(
                 source_id=n_obj.id,
@@ -435,12 +435,12 @@ class KnowledgeGraphBuilder:
             )
             self.db.add(node)
         else:
-            doc_ids = node.document_ids or []
+            doc_ids: List[str] = list(node.document_ids or [])
             if document_id not in doc_ids:
                 doc_ids.append(document_id)
                 node.document_ids = doc_ids
 
-            aliases = node.aliases or []
+            aliases: List[str] = list(node.aliases or [])
             if name not in aliases:
                 aliases.append(name)
                 node.aliases = aliases

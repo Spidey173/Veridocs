@@ -6,9 +6,8 @@ Supports pgvector vector(384) on PostgreSQL with SQLite fallback.
 
 import time
 import uuid
-from typing import Dict, Any
+from typing import Any, Dict, List, Optional
 from sqlalchemy import (
-    Column,
     String,
     Integer,
     Float,
@@ -19,7 +18,7 @@ from sqlalchemy import (
     JSON,
     LargeBinary,
 )
-from sqlalchemy.orm import DeclarativeBase, relationship
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
 class Base(DeclarativeBase):
@@ -40,44 +39,60 @@ def generate_uuid() -> str:
     return str(uuid.uuid4())
 
 
+def _embedding_column_type() -> Any:
+    if HAS_PGVECTOR and Vector is not None:
+        return Vector(384)
+    return LargeBinary
+
+
 class Document(Base):
     """Uploaded or ingested document metadata."""
 
     __tablename__ = "documents"
 
-    id = Column(String(36), primary_key=True, default=generate_uuid)
-    session_id = Column(String(64), nullable=True, index=True)
-    filename = Column(String(255), nullable=False)
-    mime_type = Column(String(100), nullable=False, default="application/pdf")
-    status = Column(
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    session_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    mime_type: Mapped[str] = mapped_column(String(100), nullable=False, default="application/pdf")
+    status: Mapped[str] = mapped_column(
         String(50), nullable=False, default="queued", index=True
     )  # queued, parsing, ocr, chunking, embedding, ready, failed
-    page_count = Column(Integer, default=0)
-    doc_type = Column(String(50), nullable=True)  # invoice, contract, research_paper, resume, other
-    doc_type_confidence = Column(Float, nullable=True)
-    error = Column(Text, nullable=True)
-    created_at = Column(Float, default=time.time)
-    updated_at = Column(Float, default=time.time, onupdate=time.time)
+    page_count: Mapped[Optional[int]] = mapped_column(Integer, default=0)
+    doc_type: Mapped[Optional[str]] = mapped_column(
+        String(50), nullable=True
+    )  # invoice, contract, research_paper, resume, other
+    doc_type_confidence: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[Optional[float]] = mapped_column(Float, default=time.time)
+    updated_at: Mapped[Optional[float]] = mapped_column(Float, default=time.time, onupdate=time.time)
 
     # Relationships
-    pages = relationship("Page", back_populates="document", cascade="all, delete-orphan", order_by="Page.page_number")
-    chunks = relationship(
+    pages: Mapped[List["Page"]] = relationship(
+        "Page", back_populates="document", cascade="all, delete-orphan", order_by="Page.page_number"
+    )
+    chunks: Mapped[List["Chunk"]] = relationship(
         "Chunk", back_populates="document", cascade="all, delete-orphan", order_by="Chunk.chunk_index"
     )
-    tables = relationship(
+    tables: Mapped[List["Table"]] = relationship(
         "Table", back_populates="document", cascade="all, delete-orphan", order_by="Table.page_number"
     )
-    vision_pages = relationship(
+    vision_pages: Mapped[List["PageVision"]] = relationship(
         "PageVision", back_populates="document", cascade="all, delete-orphan", order_by="PageVision.page_number"
     )
-    entities = relationship("Entity", back_populates="document", cascade="all, delete-orphan")
-    extractions = relationship("Extraction", back_populates="document", cascade="all, delete-orphan")
-    clauses = relationship(
+    entities: Mapped[List["Entity"]] = relationship("Entity", back_populates="document", cascade="all, delete-orphan")
+    extractions: Mapped[List["Extraction"]] = relationship(
+        "Extraction", back_populates="document", cascade="all, delete-orphan"
+    )
+    clauses: Mapped[List["Clause"]] = relationship(
         "Clause", back_populates="document", cascade="all, delete-orphan", order_by="Clause.clause_index"
     )
-    flags = relationship("Flag", back_populates="document", cascade="all, delete-orphan")
-    summary = relationship("DocumentSummary", back_populates="document", uselist=False, cascade="all, delete-orphan")
-    report = relationship("DocumentReport", back_populates="document", uselist=False, cascade="all, delete-orphan")
+    flags: Mapped[List["Flag"]] = relationship("Flag", back_populates="document", cascade="all, delete-orphan")
+    summary: Mapped[Optional["DocumentSummary"]] = relationship(
+        "DocumentSummary", back_populates="document", uselist=False, cascade="all, delete-orphan"
+    )
+    report: Mapped[Optional["DocumentReport"]] = relationship(
+        "DocumentReport", back_populates="document", uselist=False, cascade="all, delete-orphan"
+    )
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -100,17 +115,19 @@ class Page(Base):
 
     __tablename__ = "pages"
 
-    id = Column(String(36), primary_key=True, default=generate_uuid)
-    document_id = Column(String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True)
-    page_number = Column(Integer, nullable=False)
-    text = Column(Text, nullable=False, default="")
-    extraction_method = Column(String(50), nullable=False, default="text_layer")  # text_layer | ocr
-    ocr_confidence = Column(Float, nullable=True)
-    has_figures = Column(Boolean, default=False)
-    has_tables = Column(Boolean, default=False)
-    has_signature_block = Column(Boolean, default=False)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    document_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    page_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    extraction_method: Mapped[str] = mapped_column(String(50), nullable=False, default="text_layer")  # text_layer | ocr
+    ocr_confidence: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    has_figures: Mapped[Optional[bool]] = mapped_column(Boolean, default=False)
+    has_tables: Mapped[Optional[bool]] = mapped_column(Boolean, default=False)
+    has_signature_block: Mapped[Optional[bool]] = mapped_column(Boolean, default=False)
 
-    document = relationship("Document", back_populates="pages")
+    document: Mapped["Document"] = relationship("Document", back_populates="pages")
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -132,28 +149,27 @@ class Chunk(Base):
     __tablename__ = "chunks"
     __table_args__ = (Index("ix_chunks_session_filename", "session_id", "filename"),)
 
-    id = Column(String(36), primary_key=True, default=generate_uuid)
-    document_id = Column(String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=True, index=True)
-    session_id = Column(String(64), nullable=True, index=True)
-    filename = Column(String(255), nullable=False, default="document", index=True)
-    page_number = Column(Integer, nullable=False, default=1)
-    chunk_index = Column(Integer, nullable=False, default=0)
-    content = Column(Text, nullable=False)
-    chunk_type = Column(String(50), nullable=False, default="text")  # text | table
-    section_path = Column(String(512), nullable=True)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    document_id: Mapped[Optional[str]] = mapped_column(
+        String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    session_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    filename: Mapped[str] = mapped_column(String(255), nullable=False, default="document", index=True)
+    page_number: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    chunk_index: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    chunk_type: Mapped[str] = mapped_column(String(50), nullable=False, default="text")  # text | table
+    section_path: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
 
     # Vector column: pgvector Vector(384) on Postgres; fallback to LargeBinary/Text for SQLite
-    if HAS_PGVECTOR and Vector is not None:
-        embedding = Column(Vector(384), nullable=True)
-    else:
-        embedding = Column(LargeBinary, nullable=True)
+    embedding: Mapped[Any] = mapped_column(_embedding_column_type(), nullable=True)
 
-    metadata_json = Column("metadata", JSON, nullable=True)
+    metadata_json: Mapped[Optional[Dict[str, Any]]] = mapped_column("metadata", JSON, nullable=True)
 
-    document = relationship("Document", back_populates="chunks")
+    document: Mapped[Optional["Document"]] = relationship("Document", back_populates="chunks")
 
     def to_dict(self) -> Dict[str, Any]:
-        meta = self.metadata_json or {}
+        meta: Dict[str, Any] = self.metadata_json or {}
         return {
             "id": self.id,
             "document_id": self.document_id,
@@ -176,14 +192,16 @@ class Table(Base):
 
     __tablename__ = "tables"
 
-    id = Column(String(36), primary_key=True, default=generate_uuid)
-    document_id = Column(String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True)
-    page_number = Column(Integer, nullable=False, default=1)
-    markdown = Column(Text, nullable=False)
-    table_json = Column("json", JSON, nullable=False)
-    bbox = Column(JSON, nullable=True)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    document_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    page_number: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    markdown: Mapped[str] = mapped_column(Text, nullable=False)
+    table_json: Mapped[Dict[str, Any]] = mapped_column("json", JSON, nullable=False)
+    bbox: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSON, nullable=True)
 
-    document = relationship("Document", back_populates="tables")
+    document: Mapped["Document"] = relationship("Document", back_populates="tables")
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -201,10 +219,10 @@ class SessionModel(Base):
 
     __tablename__ = "sessions"
 
-    session_id = Column(String(64), primary_key=True)
-    created_at = Column(Float, default=time.time)
-    file_names = Column(JSON, default=list)
-    suggested_questions = Column(JSON, default=list)
+    session_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    created_at: Mapped[Optional[float]] = mapped_column(Float, default=time.time)
+    file_names: Mapped[Optional[List[str]]] = mapped_column(JSON, default=list)
+    suggested_questions: Mapped[Optional[List[str]]] = mapped_column(JSON, default=list)
 
 
 class MessageModel(Base):
@@ -212,14 +230,16 @@ class MessageModel(Base):
 
     __tablename__ = "messages"
 
-    id = Column(String(36), primary_key=True, default=generate_uuid)
-    session_id = Column(String(64), ForeignKey("sessions.session_id", ondelete="CASCADE"), nullable=False, index=True)
-    role = Column(String(20), nullable=False)
-    content = Column(Text, nullable=False)
-    citations = Column(JSON, nullable=True)
-    sources = Column(JSON, nullable=True)
-    citation_check = Column(JSON, nullable=True)
-    timestamp = Column(String(50), nullable=True)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    session_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("sessions.session_id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    role: Mapped[str] = mapped_column(String(20), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    citations: Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
+    sources: Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
+    citation_check: Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
+    timestamp: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
 
 
 class PageVision(Base):
@@ -227,16 +247,18 @@ class PageVision(Base):
 
     __tablename__ = "page_vision"
 
-    id = Column(String(36), primary_key=True, default=generate_uuid)
-    document_id = Column(String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True)
-    page_number = Column(Integer, nullable=False)
-    image_hash = Column(String(64), nullable=True, index=True)
-    json_data = Column(JSON, nullable=False)  # figures, signatures, layout_notes
-    model = Column(String(100), nullable=False)
-    cost_tokens = Column(Integer, default=0)
-    created_at = Column(Float, default=time.time)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    document_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    page_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    image_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    json_data: Mapped[Dict[str, Any]] = mapped_column(JSON, nullable=False)  # figures, signatures, layout_notes
+    model: Mapped[str] = mapped_column(String(100), nullable=False)
+    cost_tokens: Mapped[Optional[int]] = mapped_column(Integer, default=0)
+    created_at: Mapped[Optional[float]] = mapped_column(Float, default=time.time)
 
-    document = relationship("Document", back_populates="vision_pages")
+    document: Mapped["Document"] = relationship("Document", back_populates="vision_pages")
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -258,19 +280,23 @@ class Entity(Base):
 
     __tablename__ = "entities"
 
-    id = Column(String(36), primary_key=True, default=generate_uuid)
-    document_id = Column(String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True)
-    page_number = Column(Integer, nullable=False, default=1)
-    chunk_id = Column(String(64), nullable=True, index=True)
-    label = Column(String(50), nullable=False, index=True)  # person, organization, date, money, location, etc.
-    text = Column(Text, nullable=False)
-    normalized = Column(JSON, nullable=True)  # ISO 8601 string or {amount: float, currency: str}
-    start_offset = Column(Integer, nullable=True)
-    end_offset = Column(Integer, nullable=True)
-    score = Column(Float, default=1.0)
-    created_at = Column(Float, default=time.time)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    document_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    page_number: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    chunk_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    label: Mapped[str] = mapped_column(
+        String(50), nullable=False, index=True
+    )  # person, organization, date, money, location, etc.
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    normalized: Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
+    start_offset: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    end_offset: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    score: Mapped[Optional[float]] = mapped_column(Float, default=1.0)
+    created_at: Mapped[Optional[float]] = mapped_column(Float, default=time.time)
 
-    document = relationship("Document", back_populates="entities")
+    document: Mapped["Document"] = relationship("Document", back_populates="entities")
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -293,16 +319,24 @@ class Extraction(Base):
 
     __tablename__ = "extractions"
 
-    id = Column(String(36), primary_key=True, default=generate_uuid)
-    document_id = Column(String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True)
-    schema_type = Column(String(50), nullable=False)  # invoice, contract, research_paper, resume, other
-    json_data = Column(JSON, nullable=False)  # structured fields with value, page, quote, confidence, verified
-    verified_ratio = Column(Float, default=0.0)
-    user_edits = Column(JSON, nullable=True)  # Separate storage for user manual overrides
-    created_at = Column(Float, default=time.time)
-    updated_at = Column(Float, default=time.time, onupdate=time.time)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    document_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    schema_type: Mapped[str] = mapped_column(
+        String(50), nullable=False
+    )  # invoice, contract, research_paper, resume, other
+    json_data: Mapped[Dict[str, Any]] = mapped_column(
+        JSON, nullable=False
+    )  # structured fields with value, page, quote, confidence, verified
+    verified_ratio: Mapped[Optional[float]] = mapped_column(Float, default=0.0)
+    user_edits: Mapped[Optional[Dict[str, Any]]] = mapped_column(
+        JSON, nullable=True
+    )  # Separate storage for user manual overrides
+    created_at: Mapped[Optional[float]] = mapped_column(Float, default=time.time)
+    updated_at: Mapped[Optional[float]] = mapped_column(Float, default=time.time, onupdate=time.time)
 
-    document = relationship("Document", back_populates="extractions")
+    document: Mapped["Document"] = relationship("Document", back_populates="extractions")
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -322,23 +356,22 @@ class Clause(Base):
 
     __tablename__ = "clauses"
 
-    id = Column(String(36), primary_key=True, default=generate_uuid)
-    document_id = Column(String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True)
-    clause_index = Column(Integer, nullable=False, default=0)
-    number = Column(String(50), nullable=True)
-    heading = Column(String(255), nullable=True)
-    text = Column(Text, nullable=False)
-    page_start = Column(Integer, nullable=False, default=1)
-    page_end = Column(Integer, nullable=False, default=1)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    document_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    clause_index: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    number: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    heading: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    page_start: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    page_end: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
 
-    if HAS_PGVECTOR and Vector is not None:
-        embedding = Column(Vector(384), nullable=True)
-    else:
-        embedding = Column(LargeBinary, nullable=True)
+    embedding: Mapped[Any] = mapped_column(_embedding_column_type(), nullable=True)
 
-    created_at = Column(Float, default=time.time)
+    created_at: Mapped[Optional[float]] = mapped_column(Float, default=time.time)
 
-    document = relationship("Document", back_populates="clauses")
+    document: Mapped["Document"] = relationship("Document", back_populates="clauses")
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -359,13 +392,21 @@ class Comparison(Base):
 
     __tablename__ = "comparisons"
 
-    id = Column(String(36), primary_key=True, default=generate_uuid)
-    doc_a = Column(String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True)
-    doc_b = Column(String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True)
-    status = Column(String(50), nullable=False, default="queued")  # queued, processing, ready, failed
-    json_data = Column("json", JSON, nullable=True)  # { aligned_clauses: [...], diff_summary: {...} }
-    error = Column(Text, nullable=True)
-    created_at = Column(Float, default=time.time)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    doc_a: Mapped[str] = mapped_column(
+        String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    doc_b: Mapped[str] = mapped_column(
+        String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    status: Mapped[str] = mapped_column(
+        String(50), nullable=False, default="queued"
+    )  # queued, processing, ready, failed
+    json_data: Mapped[Optional[Dict[str, Any]]] = mapped_column(
+        "json", JSON, nullable=True
+    )  # { aligned_clauses: [...], diff_summary: {...} }
+    error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[Optional[float]] = mapped_column(Float, default=time.time)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -384,16 +425,20 @@ class Flag(Base):
 
     __tablename__ = "flags"
 
-    id = Column(String(36), primary_key=True, default=generate_uuid)
-    document_id = Column(String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True)
-    rule_id = Column(String(100), nullable=False, index=True)
-    severity = Column(String(20), nullable=False)  # low | medium | high
-    message = Column(Text, nullable=False)
-    evidence = Column(JSON, nullable=True)  # [{ page: int, quote: str, details: str }]
-    confidence = Column(Float, default=1.0)
-    created_at = Column(Float, default=time.time)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    document_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    rule_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    severity: Mapped[str] = mapped_column(String(20), nullable=False)  # low | medium | high
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    evidence: Mapped[Optional[List[Dict[str, Any]]]] = mapped_column(
+        JSON, nullable=True
+    )  # [{ page: int, quote: str, details: str }]
+    confidence: Mapped[Optional[float]] = mapped_column(Float, default=1.0)
+    created_at: Mapped[Optional[float]] = mapped_column(Float, default=time.time)
 
-    document = relationship("Document", back_populates="flags")
+    document: Mapped["Document"] = relationship("Document", back_populates="flags")
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -413,16 +458,16 @@ class GraphNode(Base):
 
     __tablename__ = "graph_nodes"
 
-    id = Column(String(128), primary_key=True)  # Canonical ID, e.g. "org:acme_corp"
-    label = Column(
+    id: Mapped[str] = mapped_column(String(128), primary_key=True)  # Canonical ID, e.g. "org:acme_corp"
+    label: Mapped[str] = mapped_column(
         String(50), nullable=False, index=True
     )  # Party, Organization, Person, Date, MoneyAmount, Clause, Document
-    name = Column(String(255), nullable=False)
-    canonical_name = Column(String(255), nullable=False, index=True)
-    aliases = Column(JSON, nullable=True)  # List of alias variations
-    properties = Column(JSON, nullable=True)
-    document_ids = Column(JSON, nullable=True)  # List of documents where this node occurs
-    created_at = Column(Float, default=time.time)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    canonical_name: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    aliases: Mapped[Optional[List[str]]] = mapped_column(JSON, nullable=True)
+    properties: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    document_ids: Mapped[Optional[List[str]]] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[Optional[float]] = mapped_column(Float, default=time.time)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -442,18 +487,24 @@ class GraphEdge(Base):
 
     __tablename__ = "graph_edges"
 
-    id = Column(String(36), primary_key=True, default=generate_uuid)
-    source_id = Column(String(128), ForeignKey("graph_nodes.id", ondelete="CASCADE"), nullable=False, index=True)
-    target_id = Column(String(128), ForeignKey("graph_nodes.id", ondelete="CASCADE"), nullable=False, index=True)
-    relation = Column(
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    source_id: Mapped[str] = mapped_column(
+        String(128), ForeignKey("graph_nodes.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    target_id: Mapped[str] = mapped_column(
+        String(128), ForeignKey("graph_nodes.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    relation: Mapped[str] = mapped_column(
         String(50), nullable=False, index=True
     )  # PARTY_TO, PAYS, OWES, SIGNED_BY, EFFECTIVE_ON, REFERENCES, AMENDS, MENTIONED_IN
-    document_id = Column(String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=True, index=True)
-    page_number = Column(Integer, nullable=True)
-    quote = Column(Text, nullable=True)
-    verified = Column(Boolean, default=True)
-    properties = Column(JSON, nullable=True)
-    created_at = Column(Float, default=time.time)
+    document_id: Mapped[Optional[str]] = mapped_column(
+        String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    page_number: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    quote: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    verified: Mapped[Optional[bool]] = mapped_column(Boolean, default=True)
+    properties: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[Optional[float]] = mapped_column(Float, default=time.time)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -475,19 +526,21 @@ class DocumentSummary(Base):
 
     __tablename__ = "document_summaries"
 
-    id = Column(String(36), primary_key=True, default=generate_uuid)
-    document_id = Column(
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    document_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, unique=True, index=True
     )
-    status = Column(String(50), nullable=False, default="queued")  # queued | processing | ready | failed
-    summary_json = Column("summary", JSON, nullable=True)
-    verification_json = Column("verification", JSON, nullable=True)
-    grounding_score = Column(Float, nullable=True)
-    error = Column(Text, nullable=True)
-    created_at = Column(Float, default=time.time)
-    updated_at = Column(Float, default=time.time, onupdate=time.time)
+    status: Mapped[str] = mapped_column(
+        String(50), nullable=False, default="queued"
+    )  # queued | processing | ready | failed
+    summary_json: Mapped[Optional[Dict[str, Any]]] = mapped_column("summary", JSON, nullable=True)
+    verification_json: Mapped[Optional[Dict[str, Any]]] = mapped_column("verification", JSON, nullable=True)
+    grounding_score: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[Optional[float]] = mapped_column(Float, default=time.time)
+    updated_at: Mapped[Optional[float]] = mapped_column(Float, default=time.time, onupdate=time.time)
 
-    document = relationship("Document", back_populates="summary")
+    document: Mapped["Document"] = relationship("Document", back_populates="summary")
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -508,15 +561,15 @@ class DocumentReport(Base):
 
     __tablename__ = "document_reports"
 
-    id = Column(String(36), primary_key=True, default=generate_uuid)
-    document_id = Column(
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    document_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, unique=True, index=True
     )
-    report_json = Column("report", JSON, nullable=False)
-    created_at = Column(Float, default=time.time)
-    updated_at = Column(Float, default=time.time, onupdate=time.time)
+    report_json: Mapped[Dict[str, Any]] = mapped_column("report", JSON, nullable=False)
+    created_at: Mapped[Optional[float]] = mapped_column(Float, default=time.time)
+    updated_at: Mapped[Optional[float]] = mapped_column(Float, default=time.time, onupdate=time.time)
 
-    document = relationship("Document", back_populates="report")
+    document: Mapped["Document"] = relationship("Document", back_populates="report")
 
     def to_dict(self) -> Dict[str, Any]:
         data = dict(self.report_json or {})
@@ -530,14 +583,14 @@ class QueryLog(Base):
 
     __tablename__ = "query_log"
 
-    id = Column(String(36), primary_key=True, default=generate_uuid)
-    session_id = Column(String(64), nullable=True, index=True)
-    question = Column(Text, nullable=False)
-    retrieval_strategy = Column(String(50), nullable=True)
-    citation_score = Column(Float, nullable=True)
-    total_claims = Column(Integer, default=0)
-    supported_claims = Column(Integer, default=0)
-    created_at = Column(Float, default=time.time, index=True)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    session_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    question: Mapped[str] = mapped_column(Text, nullable=False)
+    retrieval_strategy: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    citation_score: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    total_claims: Mapped[Optional[int]] = mapped_column(Integer, default=0)
+    supported_claims: Mapped[Optional[int]] = mapped_column(Integer, default=0)
+    created_at: Mapped[Optional[float]] = mapped_column(Float, default=time.time, index=True)
 
     def to_dict(self) -> Dict[str, Any]:
         return {

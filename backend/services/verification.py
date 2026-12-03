@@ -171,7 +171,7 @@ def extract_citations_from_answer(answer: str, source_chunks: List[Dict[str, Any
                     matched_chunk = chunk
                     matched_idx = i
 
-        if matched_idx >= 0 and matched_idx not in seen_ids:
+        if matched_chunk is not None and matched_idx >= 0 and matched_idx not in seen_ids:
             seen_ids.add(matched_idx)
             citations.append(build_citation(len(citations) + 1, matched_chunk))
 

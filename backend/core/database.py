@@ -16,6 +16,7 @@ from sqlalchemy.orm import sessionmaker, Session
 from sqlalchemy.pool import StaticPool
 
 from core.config import get_settings
+from core.path_security import PathSecurityError, resolve_session_upload_path
 from models.orm import (
     Base,
     Document,
@@ -175,7 +176,7 @@ def save_session(session_id: str, file_names: List[str], suggested_questions: Op
     with get_db() as db:
         sess = db.get(SessionModel, session_id)
         if sess:
-            current_files = sess.file_names or []
+            current_files: List[str] = list(sess.file_names or [])
             merged = list(dict.fromkeys(current_files + file_names))
             sess.file_names = merged
             if suggested_questions is not None:
@@ -288,7 +289,7 @@ def get_chunks_and_embeddings(
         chunks = []
         emb_list = []
         for r in rows:
-            meta = r.metadata_json or {}
+            meta: Dict[str, Any] = r.metadata_json or {}
             chunks.append(
                 {
                     "id": r.id,
@@ -359,7 +360,11 @@ def list_sessions() -> List[Dict[str, Any]]:
     """List all sessions with their chunk counts in a single grouped query."""
     with get_db() as db:
         sessions = db.query(SessionModel).order_by(SessionModel.created_at.desc()).all()
-        counts = dict(db.query(Chunk.session_id, func.count(Chunk.id)).group_by(Chunk.session_id).all())
+        counts: Dict[str, int] = {
+            str(sid): int(cnt)
+            for sid, cnt in db.query(Chunk.session_id, func.count(Chunk.id)).group_by(Chunk.session_id).all()
+            if sid is not None
+        }
         return [
             {
                 "session_id": s.session_id,
@@ -407,8 +412,11 @@ def cleanup_expired_sessions(max_age_seconds: float = 86400, max_sessions: int =
 
             if fnames:
                 for f in fnames:
-                    fp = settings.UPLOAD_DIR / f"{sid}_{f}"
-                    if fp.exists():
+                    try:
+                        fp = resolve_session_upload_path(settings.UPLOAD_DIR, sid, f)
+                    except PathSecurityError:
+                        continue
+                    if fp.is_file():
                         fp.unlink(missing_ok=True)
 
     return deleted_count

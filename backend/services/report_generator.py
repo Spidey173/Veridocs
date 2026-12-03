@@ -94,9 +94,9 @@ def _targeted_risk_retrieval(
     for ch in chunks:
         txt = _clean_chunk_text(ch.get("text") or ch.get("content") or "").lower()
         tokens = set(re.findall(r"\b[a-z0-9]+\b", txt))
-        hits = len(risk_terms & tokens)
-        if hits > 0:
-            scored.append((hits, ch))
+        hit_count = len(risk_terms & tokens)
+        if hit_count > 0:
+            scored.append((hit_count, ch))
     scored.sort(key=lambda x: -x[0])
     return [c for _, c in scored[:top_k]]
 
@@ -121,13 +121,13 @@ class DocumentReportService:
         summary_rec = self.db.query(DocumentSummary).filter(DocumentSummary.document_id == document_id).first()
         if not summary_rec or summary_rec.status != "ready" or not summary_rec.summary_json:
             summary_rec = summarizer.generate_and_save(document_id)
-        summary_data = summary_rec.summary_json or {}
+        summary_data: Dict[str, Any] = summary_rec.summary_json or {}
 
         # 2. Entities & Structured Extraction (apply human user_edits on top)
         entities = [e.to_dict() for e in self.db.query(Entity).filter(Entity.document_id == document_id).all()]
         ext_rec = self.db.query(Extraction).filter(Extraction.document_id == document_id).first()
-        extraction_fields = dict((ext_rec.json_data if ext_rec else {}) or {})
-        user_edits = (ext_rec.user_edits if ext_rec else {}) or {}
+        extraction_fields: Dict[str, Any] = dict((ext_rec.json_data if ext_rec else {}) or {})
+        user_edits: Dict[str, Any] = (ext_rec.user_edits if ext_rec else {}) or {}
         for k, v in user_edits.items():
             existing_val = extraction_fields.get(k)
             if isinstance(existing_val, dict):
@@ -295,7 +295,7 @@ class DocumentReportService:
                 }
             )
 
-        report_payload = {
+        report_payload: Dict[str, Any] = {
             "document_id": doc.id,
             "filename": doc.filename,
             "executive_summary": executive_summary,
@@ -489,8 +489,9 @@ def export_report_to_docx(report: Dict[str, Any]) -> bytes:
         docx_doc.add_paragraph(item.get("detail", ""))
         for c in item.get("citations", []):
             if c.get("quote"):
-                p = docx_doc.add_paragraph(f'"{c["quote"]}"')
-                p.italic = True
+                p = docx_doc.add_paragraph()
+                run = p.add_run(f'"{c["quote"]}"')
+                run.italic = True
 
     docx_doc.add_heading("Identified Risks & Anomaly Signals", level=1)
     risks = report.get("risks", [])

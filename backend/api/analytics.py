@@ -1,11 +1,12 @@
 """
 Analytics and Cross-Document Search endpoints for Veridocs.
-- GET /analytics: counts of documents uploaded/analyzed, questions asked, flags found,
+- GET /api/analytics: counts of documents uploaded/analyzed, questions asked, flags found,
   avg verification score, and daily breakdown.
-- POST /search: cross-document library search (or session-scoped search) returning
+- POST /api/search: cross-document library search (or session-scoped search) returning
   ranked chunks grouped by document with section + page.
 """
 
+import asyncio
 from datetime import datetime, timezone
 from collections import defaultdict
 from typing import Dict, Any, List, Optional
@@ -32,7 +33,6 @@ def _ts_to_day(ts: Optional[float]) -> str:
     return datetime.fromtimestamp(float(ts), tz=timezone.utc).strftime("%Y-%m-%d")
 
 
-@router.get("/analytics", response_model=AnalyticsResponse)
 @router.get("/api/analytics", response_model=AnalyticsResponse)
 async def get_analytics():
     """Return workspace-wide document, QA verification, and anomaly flag metrics by day."""
@@ -101,7 +101,6 @@ async def get_analytics():
     )
 
 
-@router.post("/search", response_model=CrossDocSearchResponse)
 @router.post("/api/search", response_model=CrossDocSearchResponse)
 async def cross_document_search(body: CrossDocSearchRequest):
     """
@@ -116,7 +115,8 @@ async def cross_document_search(body: CrossDocSearchRequest):
     effective_scope = "library" if (not body.session_id or body.scope == "library") else "session"
     target_session = None if effective_scope == "library" else body.session_id
 
-    raw_hits = VectorStore.search(
+    raw_hits = await asyncio.to_thread(
+        VectorStore.search,
         session_id=target_session,
         query=q,
         top_k=body.top_k,

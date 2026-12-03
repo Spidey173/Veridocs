@@ -142,7 +142,7 @@ class EntityExtractor:
                 for p in preds:
                     lbl = p["label"].lower()
                     raw_text = p["text"]
-                    norm = None
+                    norm: Any = None
                     if lbl == "money":
                         norm = normalize_money(raw_text)
                     elif lbl == "date":
@@ -177,7 +177,7 @@ class EntityExtractor:
         # 1. Money
         for m in MONEY_REGEX.finditer(text):
             raw = m.group(0).strip()
-            norm = normalize_money(raw)
+            norm: Any = normalize_money(raw)
             extracted.append(
                 {
                     "document_id": document_id,
@@ -195,7 +195,7 @@ class EntityExtractor:
         # 2. Date
         for m in DATE_REGEX.finditer(text):
             raw = m.group(0).strip()
-            norm = normalize_date(raw)
+            norm_date: Any = normalize_date(raw)
             extracted.append(
                 {
                     "document_id": document_id,
@@ -203,7 +203,7 @@ class EntityExtractor:
                     "chunk_id": chunk_id,
                     "label": "date",
                     "text": raw,
-                    "normalized": norm,
+                    "normalized": norm_date,
                     "start_offset": m.start(),
                     "end_offset": m.end(),
                     "score": 0.95,

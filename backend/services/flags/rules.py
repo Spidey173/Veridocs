@@ -25,7 +25,7 @@ def check_invoice_math_mismatch(
     document_id: str, extractions: Optional[Dict[str, Any]], pages: List[Any]
 ) -> List[Dict[str, Any]]:
     """Detects arithmetic discrepancies between line items, subtotal, tax, and total."""
-    flags = []
+    flags: List[Dict[str, Any]] = []
 
     # 1. Check structured extraction fields if available
     if extractions and isinstance(extractions, dict):
@@ -120,7 +120,7 @@ def check_duplicate_invoice(
     document_id: str, extractions: Optional[Dict[str, Any]], db_session: Any
 ) -> List[Dict[str, Any]]:
     """Detects duplicate invoice numbers or identical documents previously processed."""
-    flags = []
+    flags: List[Dict[str, Any]] = []
     if not db_session:
         return flags
 
@@ -174,7 +174,7 @@ def check_pdf_metadata_anomaly(
     document_id: str, pages: List[Any], metadata: Optional[Dict[str, Any]] = None
 ) -> List[Dict[str, Any]]:
     """Detects inconsistencies in PDF generation tools, creation timestamps, and signing."""
-    flags = []
+    flags: List[Dict[str, Any]] = []
     if not metadata:
         return flags
 
@@ -238,7 +238,7 @@ def check_date_inconsistency(
     document_id: str, extractions: Optional[Dict[str, Any]], pages: List[Any]
 ) -> List[Dict[str, Any]]:
     """Detects invalid date sequences (due date preceding issuance date, or terms mismatch)."""
-    flags = []
+    flags: List[Dict[str, Any]] = []
     fields = (extractions.get("fields") if extractions else None) or extractions or {}
 
     inv_date_entry = fields.get("invoice_date") or {}
@@ -306,7 +306,7 @@ def check_cross_document_mismatch(
     document_id: str, extractions: Optional[Dict[str, Any]], db_session: Any
 ) -> List[Dict[str, Any]]:
     """Detects discrepancies between related documents (e.g., Purchase Order vs Invoice)."""
-    flags = []
+    flags: List[Dict[str, Any]] = []
     if not db_session:
         return flags
 
@@ -374,7 +374,7 @@ def check_round_number_and_threshold(
     Detects amounts calibrated just below standard corporate threshold approvals
     (e.g., $9,999, $4,999, $999) or repeated clean round numbers lacking cents.
     """
-    flags = []
+    flags: List[Dict[str, Any]] = []
     fields = (extractions.get("fields") if extractions else None) or extractions or {}
     total_entry = fields.get("total") or {}
     total_val = total_entry.get("value")
