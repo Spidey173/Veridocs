@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { getApiBase, checkBackendHealth, getUserApiKey, setUserApiKey } from "../lib/api";
 import { EMPTY_ANALYTICS } from "./fixtures/analytics";
