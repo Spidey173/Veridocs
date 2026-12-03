@@ -3,6 +3,43 @@ import { cleanup } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
 import { useAppStore } from "@/lib/store";
 
+// Polyfill localStorage when Node 25+/26's experimental global shadows jsdom's Storage
+function ensureWorkingLocalStorage() {
+  if (typeof window === "undefined") return;
+  let needsPolyfill = false;
+  try {
+    needsPolyfill = !window.localStorage || typeof window.localStorage.getItem !== "function";
+  } catch {
+    needsPolyfill = true;
+  }
+  if (!needsPolyfill) return;
+
+  const store = new Map<string, string>();
+  const memoryStorage: Storage = {
+    get length() {
+      return store.size;
+    },
+    clear() {
+      store.clear();
+    },
+    getItem(key: string) {
+      return store.has(key) ? store.get(key)! : null;
+    },
+    key(index: number) {
+      return Array.from(store.keys())[index] ?? null;
+    },
+    removeItem(key: string) {
+      store.delete(key);
+    },
+    setItem(key: string, value: string) {
+      store.set(String(key), String(value));
+    },
+  };
+  Object.defineProperty(window, "localStorage", { value: memoryStorage, configurable: true, writable: true });
+  Object.defineProperty(globalThis, "localStorage", { value: memoryStorage, configurable: true, writable: true });
+}
+ensureWorkingLocalStorage();
+
 if (typeof Element !== "undefined" && !Element.prototype.scrollIntoView) {
   Element.prototype.scrollIntoView = vi.fn();
 }

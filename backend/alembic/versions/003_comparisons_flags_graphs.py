@@ -6,16 +6,17 @@ Create Date: 2026-11-25 00:00:00.000000
 
 """
 
-from typing import Any, List, Sequence, Union
+from typing import Any, List, Optional, Sequence, Union
 from alembic import op
 import sqlalchemy as sa
 
+Vector: Optional[Any] = None
 try:
-    from pgvector.sqlalchemy import Vector
+    from pgvector.sqlalchemy import Vector as _PgVector
 
+    Vector = _PgVector
     HAS_PGVECTOR = True
 except ImportError:
-    Vector = None
     HAS_PGVECTOR = False
 
 revision: str = "003_comparisons_flags_graphs"

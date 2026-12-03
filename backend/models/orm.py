@@ -26,12 +26,13 @@ class Base(DeclarativeBase):
 
 
 # Attempt to load pgvector's SQLAlchemy Vector type
+Vector: Optional[Any] = None
 try:
-    from pgvector.sqlalchemy import Vector
+    from pgvector.sqlalchemy import Vector as _PgVector
 
+    Vector = _PgVector
     HAS_PGVECTOR = True
 except ImportError:
-    Vector = None
     HAS_PGVECTOR = False
 
 

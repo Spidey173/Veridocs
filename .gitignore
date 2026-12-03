@@ -43,7 +43,7 @@ backend/uploads/*
 !backend/uploads/.gitkeep
 backend/data/*
 !backend/data/.gitkeep
-uploads/
+/uploads/
 *.pdf
 !backend/sample_agreement.pdf
 !public/sample_agreement.pdf
