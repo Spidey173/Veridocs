@@ -74,6 +74,15 @@ def clean_environment(tmp_path, monkeypatch):
         test_db = str(tmp_path / "test_veridocs.db")
         monkeypatch.setenv("DATABASE_URL", f"sqlite:///{test_db}")
 
+    # Isolate tests from any host/Docker Redis + RQ worker unless TEST_REDIS_URL or CI Redis is provided
+    if not is_ci and not os.environ.get("TEST_REDIS_URL"):
+        monkeypatch.setenv("REDIS_URL", "redis://127.0.0.1:0/0")
+        monkeypatch.setenv("REDIS_RATE_LIMIT_ENABLED", "false")
+
+    from core import queue_service
+
+    queue_service.reset_redis_client()
+
     settings = config.reload_settings()
     monkeypatch.setattr(settings, "UPLOAD_DIR", test_upload)
     monkeypatch.setattr(settings, "DATA_DIR", test_data)

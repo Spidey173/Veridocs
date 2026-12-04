@@ -41,14 +41,14 @@ services:
     container_name: veridocs-api
     restart: unless-stopped
     ports:
-      - "8000:8000"
+      - "${API_PORT:-8000}:8000"
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgresql://veridocs:veridocs@postgres:5432/veridocs}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       PORT: "8000"
       UPLOAD_DIR: "/app/uploads"
       DATA_DIR: "/app/data"
-      FRONTEND_ORIGIN: "http://localhost:3000,http://127.0.0.1:3000"
+      FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:3000,http://127.0.0.1:3000}
       PARSER_BACKEND: ${PARSER_BACKEND:-docling}
       OCR_FALLBACK: ${OCR_FALLBACK:-true}
       OCR_TEXT_LAYER_MIN_CHARS: ${OCR_TEXT_LAYER_MIN_CHARS:-50}
@@ -105,18 +105,27 @@ services:
     volumes:
       - app_uploads:/app/uploads
       - app_data:/app/data
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import os, redis; redis.from_url(os.environ['REDIS_URL']).ping()\""]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
   web:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        BACKEND_URL: ${BACKEND_URL:-http://api:8000}
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
     container_name: veridocs-web
     restart: unless-stopped
     ports:
-      - "3000:3000"
+      - "${WEB_PORT:-3000}:3000"
     environment:
-      NEXT_PUBLIC_API_URL: "http://localhost:8000"
-      BACKEND_URL: "http://api:8000"
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+      BACKEND_URL: ${BACKEND_URL:-http://api:8000}
       PORT: "3000"
     depends_on:
       api:

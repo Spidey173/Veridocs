@@ -517,4 +517,56 @@ describe("Frontend User Interactions", () => {
     expect(answersTab.className).toContain("font-semibold");
     expect(docsTab.className).not.toContain("font-semibold");
   });
+
+  it("9. ChatPanel scopes queries to the selected document by default and allows toggling all documents", async () => {
+    const user = userEvent.setup();
+    const requestBodies: Array<Record<string, unknown>> = [];
+
+    useAppStore.setState({
+      sessionId: "sess-scope",
+      files: [
+        { name: "screenshot.png", size: 1024, type: "image/png", status: "ready" },
+        { name: "resume.pdf", size: 2048, type: "application/pdf", status: "ready" },
+      ],
+      activeDocumentName: "screenshot.png",
+    });
+
+    // Verify pdfScale allows zooming below 50% for large images/screenshots
+    useAppStore.getState().setPdfScale(0.2);
+    expect(useAppStore.getState().pdfScale).toBe(0.2);
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      if (init?.body && typeof init.body === "string") {
+        requestBodies.push(JSON.parse(init.body));
+      }
+      return {
+        ok: true,
+        body: buildSseStream([
+          { event: "token", data: { text: "Answer scoped cleanly." } },
+          { event: "done", data: {} },
+        ]),
+      } as unknown as Response;
+    });
+
+    render(<ChatPanel />);
+
+    expect(screen.getByText("screenshot.png")).toBeInTheDocument();
+    const input = screen.getByPlaceholderText(/Ask about screenshot\.png/i);
+    await user.type(input, "Summarize this image{enter}");
+
+    await waitFor(() => {
+      expect(requestBodies).toHaveLength(1);
+      expect(requestBodies[0].active_files).toEqual(["screenshot.png"]);
+    });
+
+    // Toggle scope to All (2) documents
+    await user.click(screen.getByRole("button", { name: /^All \(2\)$/i }));
+    const broadInput = screen.getByPlaceholderText(/Ask a question about the document/i);
+    await user.type(broadInput, "Compare both files{enter}");
+
+    await waitFor(() => {
+      expect(requestBodies).toHaveLength(2);
+      expect(requestBodies[1].active_files).toBeUndefined();
+    });
+  });
 });

@@ -26,6 +26,7 @@ export default function ChatPanel() {
   const [customKeyInput, setCustomKeyInput] = useState("");
   const [hasCustomKey, setHasCustomKey] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [chatScope, setChatScope] = useState<"selected" | "all">("selected");
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -67,6 +68,8 @@ export default function ChatPanel() {
     setPendingQuestion,
     highlightCitation,
   } = useAppStore();
+
+  const targetDocName = activeDocumentName || files[0]?.name || null;
 
   const starterQuestions = useMemo(() => {
     const activeDoc = files.find((f) => f.name === activeDocumentName) || files[0];
@@ -174,8 +177,10 @@ export default function ChatPanel() {
         const citations: CitationInfo[] = [];
         let citationCheck: CitationCheckResult | undefined = undefined;
         let followups: string[] = [];
+        const activeFiles =
+          chatScope === "selected" && targetDocName ? [targetDocName] : undefined;
 
-        for await (const event of streamQuery(sessionId, cleanQ, history, undefined, controller.signal)) {
+        for await (const event of streamQuery(sessionId, cleanQ, history, activeFiles, controller.signal)) {
           switch (event.event) {
             case "token":
               appendToMessage(aiMsgId, (event.data?.text as string) || "");
@@ -230,7 +235,7 @@ export default function ChatPanel() {
         setCurrentStreamingId(null);
       }
     },
-    [sessionId, isQuerying, messages, addMessage, appendToMessage, updateMessage, setQuerying, setCurrentStreamingId]
+    [sessionId, isQuerying, messages, chatScope, targetDocName, addMessage, appendToMessage, updateMessage, setQuerying, setCurrentStreamingId]
   );
 
   const handleSubmit = useCallback(async () => {
@@ -320,6 +325,36 @@ export default function ChatPanel() {
 
       {/* Input Box Area */}
       <div className="p-3 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] space-y-2">
+        {/* Active Document Scope Indicator & Toggle */}
+        {sessionId && targetDocName && (
+          <div className="flex items-center justify-between gap-2 px-0.5 text-[11px] text-[var(--text-muted)]">
+            <span className="flex items-center gap-1.5 min-w-0 truncate" title={chatScope === "selected" ? `Chatting with ${targetDocName}` : `Chatting across all ${files.length} documents`}>
+              <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-accent)] shrink-0" />
+              <span className="truncate">
+                {chatScope === "selected" ? (
+                  <>
+                    Using: <strong className="font-medium text-[var(--text-primary)]">{targetDocName}</strong>
+                  </>
+                ) : (
+                  <>
+                    Using: <strong className="font-medium text-[var(--text-primary)]">All documents ({files.length})</strong>
+                  </>
+                )}
+              </span>
+            </span>
+            {files.length > 1 && (
+              <button
+                type="button"
+                onClick={() => setChatScope((prev) => (prev === "selected" ? "all" : "selected"))}
+                className="shrink-0 px-1.5 py-0.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:border-[var(--color-accent)] text-[10px] font-mono-data text-[var(--text-secondary)] hover:text-[var(--color-accent)] transition-colors"
+                title={chatScope === "selected" ? "Switch to searching all uploaded documents" : `Focus only on ${targetDocName}`}
+              >
+                {chatScope === "selected" ? `All (${files.length})` : "Selected only"}
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Key Status & Rate Limit Indicator */}
         <div className="flex items-center justify-between px-0.5 text-[11px] text-[var(--text-muted)]">
           <span className="flex items-center gap-1.5">
@@ -358,7 +393,9 @@ export default function ChatPanel() {
             disabled={!sessionId || isQuerying}
             placeholder={
               sessionId
-                ? "Ask a question about the document... (Enter to send)"
+                ? chatScope === "selected" && targetDocName
+                  ? `Ask about ${targetDocName}... (Enter to send)`
+                  : "Ask a question about the document... (Enter to send)"
                 : "Upload a document to start asking questions..."
             }
             className="w-full p-2.5 pr-10 text-xs bg-transparent text-[var(--text-primary)] placeholder:text-[var(--text-muted)] resize-none outline-none max-h-32 disabled:opacity-50"

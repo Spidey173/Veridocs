@@ -155,3 +155,19 @@ def test_hybrid_retrieval_finds_expected_chunk(test_client: TestClient):
     assert len(results) > 0
     top_text = " ".join([r["text"] for r in results])
     assert "thirty (30) days" in top_text or "payable" in top_text.lower()
+
+
+def test_preprocess_image_for_ocr_normalizes_dark_mode_polarity():
+    """Verify dark-mode screenshots are inverted to black-on-white before OCR thresholding."""
+    import numpy as np
+    from PIL import Image, ImageDraw
+    from services.ingestion.pymupdf_backend import preprocess_image_for_ocr
+
+    dark_img = Image.new("RGB", (300, 120), color=(18, 18, 22))
+    draw = ImageDraw.Draw(dark_img)
+    draw.text((20, 40), "OBSERVABILITY", fill=(245, 245, 245))
+
+    processed = preprocess_image_for_ocr(dark_img)
+    arr = np.array(processed)
+    # Background majority should be bright white (255) for Tesseract, not solid black
+    assert float(np.mean(arr)) > 180.0

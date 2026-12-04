@@ -74,8 +74,10 @@ def preprocess_image_for_ocr(pil_image: Image.Image) -> Image.Image:
     3. Deskewing via projection profile
     4. Adaptive local thresholding
     """
-    # 1. Grayscale
+    # 1. Grayscale and normalize dark-mode polarity before thresholding
     gray = ImageOps.grayscale(pil_image)
+    if float(np.mean(np.array(gray))) < 115.0:
+        gray = ImageOps.invert(gray)
 
     # 2. Auto-contrast
     stretched = ImageOps.autocontrast(gray, cutoff=1)

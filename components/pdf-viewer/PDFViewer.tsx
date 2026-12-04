@@ -23,6 +23,7 @@ export default function PDFViewer() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const renderTaskRef = useRef<PdfJsTypes.RenderTask | null>(null);
   const renderSeqRef = useRef(0);
+  const autoFitRef = useRef(true);
 
   const {
     sessionId,
@@ -37,6 +38,29 @@ export default function PDFViewer() {
     highlightCitation,
   } = useAppStore();
 
+  const isImageDoc = /\.(png|jpe?g|tiff?)$/i.test(activeDocumentName || "");
+
+  const computeFitScale = useCallback(
+    async (doc: PDFDocumentProxy, pageNum: number, fitHeightToo: boolean) => {
+      const container = containerRef.current;
+      if (!container || container.clientWidth < 60 || container.clientHeight < 60) return null;
+      const page = await doc.getPage(pageNum);
+      const defaultViewport = page.getViewport({ scale: 1.0 });
+      const padding = fitHeightToo ? 64 : 48;
+      const marginFactor = fitHeightToo ? 0.92 : 1.0;
+      const availWidth = Math.max(container.clientWidth - padding, 120) * marginFactor;
+      const availHeight = Math.max(container.clientHeight - padding, 120) * marginFactor;
+      if (defaultViewport.width <= 0 || defaultViewport.height <= 0) return null;
+
+      const widthScale = availWidth / (defaultViewport.width * 1.35);
+      const heightScale = availHeight / (defaultViewport.height * 1.35);
+      const shouldFitBoth = fitHeightToo || defaultViewport.width > defaultViewport.height;
+      const rawScale = shouldFitBoth ? Math.min(widthScale, heightScale) : widthScale;
+      const floored = Math.floor(rawScale * 100) / 100;
+      return Math.min(Math.max(floored, 0.1), 2.5);
+    },
+    []
+  );
   const [pdfLib, setPdfLib] = useState<PdfJsModule | null>(null);
   const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null);
   const [textPages, setTextPages] = useState<TextViewerPage[] | null>(null);
@@ -76,6 +100,7 @@ export default function PDFViewer() {
     let isMounted = true;
     let blobUrlToRevoke: string | null = null;
     let loadedDoc: PDFDocumentProxy | null = null;
+    autoFitRef.current = true;
     setIsLoadingDoc(true);
     setErrorMsg(null);
     setTextPages(null);
@@ -120,16 +145,11 @@ export default function PDFViewer() {
         }
         loadedDoc = doc;
 
-        // Compute fit-to-width BEFORE setting pdfDoc so we don't trigger a double-render race
+        // Compute fit scale BEFORE setting pdfDoc so images & wide PDFs fit cleanly without overflowing
         try {
-          const page = await doc.getPage(1);
-          const defaultViewport = page.getViewport({ scale: 1.0 });
-          if (containerRef.current && defaultViewport.width > 0) {
-            const containerWidth = containerRef.current.clientWidth - 48;
-            if (containerWidth > 0) {
-              const targetScale = Math.min(Math.max(containerWidth / (defaultViewport.width * 1.35), 0.5), 2.5);
-              setPdfScale(Number(targetScale.toFixed(2)));
-            }
+          const targetScale = await computeFitScale(doc, 1, isImageDoc);
+          if (targetScale !== null) {
+            setPdfScale(targetScale);
           }
         } catch { }
 
@@ -168,7 +188,7 @@ export default function PDFViewer() {
         URL.revokeObjectURL(blobUrlToRevoke);
       }
     };
-  }, [pdfLib, sessionId, activeDocumentName, setTotalPages, setPdfScale]);
+  }, [pdfLib, sessionId, activeDocumentName, isImageDoc, computeFitScale, setTotalPages, setPdfScale]);
 
   // Render active page on canvas without collapsing or racing on rapid zoom
   const renderPage = useCallback(
@@ -238,9 +258,10 @@ export default function PDFViewer() {
     const onWheel = (e: WheelEvent) => {
       if (e.ctrlKey || e.metaKey) {
         e.preventDefault();
+        autoFitRef.current = false;
         const factor = Math.exp(-e.deltaY * 0.006);
         const current = useAppStore.getState().pdfScale;
-        const next = Math.min(Math.max(current * factor, 0.4), 3.0);
+        const next = Math.min(Math.max(current * factor, 0.1), 3.0);
         setPdfScale(Number(next.toFixed(2)));
       }
     };
@@ -248,25 +269,49 @@ export default function PDFViewer() {
     return () => el.removeEventListener("wheel", onWheel);
   }, [setPdfScale]);
 
+  // Keep auto-fitted pages/images sized properly when sidebars or viewport resize
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || !pdfDoc || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (!autoFitRef.current) return;
+      computeFitScale(pdfDoc, currentPage || 1, isImageDoc)
+        .then((next) => {
+          if (next !== null && autoFitRef.current) {
+            setPdfScale(next);
+          }
+        })
+        .catch(() => {});
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [pdfDoc, currentPage, isImageDoc, computeFitScale, setPdfScale]);
+
   const goToPage = (p: number) => {
     const target = Math.max(1, Math.min(p, totalPages));
     setCurrentPage(target);
   };
 
-  const zoomIn = () => setPdfScale(Number(Math.min(pdfScale + 0.15, 3.0).toFixed(2)));
-  const zoomOut = () => setPdfScale(Number(Math.max(pdfScale - 0.15, 0.4).toFixed(2)));
+  const zoomIn = () => {
+    autoFitRef.current = false;
+    const step = pdfScale < 0.4 ? 0.05 : 0.15;
+    setPdfScale(Number(Math.min(pdfScale + step, 3.0).toFixed(2)));
+  };
+  const zoomOut = () => {
+    autoFitRef.current = false;
+    const step = pdfScale <= 0.4 ? 0.05 : 0.15;
+    setPdfScale(Number(Math.max(pdfScale - step, 0.1).toFixed(2)));
+  };
   const fitWidth = useCallback(async () => {
     if (!pdfDoc || !containerRef.current) return;
+    autoFitRef.current = true;
     try {
-      const page = await pdfDoc.getPage(currentPage || 1);
-      const defaultViewport = page.getViewport({ scale: 1.0 });
-      const containerWidth = containerRef.current.clientWidth - 48;
-      if (containerWidth > 0 && defaultViewport.width > 0) {
-        const targetScale = Math.min(Math.max(containerWidth / (defaultViewport.width * 1.35), 0.4), 3.0);
-        setPdfScale(Number(targetScale.toFixed(2)));
+      const targetScale = await computeFitScale(pdfDoc, currentPage || 1, isImageDoc);
+      if (targetScale !== null) {
+        setPdfScale(targetScale);
       }
     } catch { }
-  }, [pdfDoc, currentPage, setPdfScale]);
+  }, [pdfDoc, currentPage, isImageDoc, computeFitScale, setPdfScale]);
 
   return (
     <div className="h-full flex flex-col bg-[var(--bg-canvas)] select-none overflow-hidden">
@@ -335,7 +380,7 @@ export default function PDFViewer() {
             disabled={!pdfDoc}
             onClick={fitWidth}
             className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] disabled:opacity-40 transition-colors ml-1"
-            title="Fit to width"
+            title={isImageDoc ? "Fit image to viewer" : "Fit to width"}
           >
             <Maximize2 className="w-3.5 h-3.5" />
           </button>

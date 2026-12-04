@@ -343,7 +343,7 @@ export const useAppStore = create<AppState>()(
         }
       },
 
-      setPdfScale: (scale) => set({ pdfScale: Math.max(0.5, Math.min(2.5, scale)) }),
+      setPdfScale: (scale) => set({ pdfScale: Math.max(0.1, Math.min(3.0, scale)) }),
       setLocalFileUrls: (urls) => set({ localFileUrls: urls }),
       setActiveDocument: (name) => set({ activeDocumentName: name, currentPage: 1 }),
     }),
